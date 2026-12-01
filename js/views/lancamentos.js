@@ -32,7 +32,7 @@ window.Views.lancamentos = {
             ${App.getFilterHTML()}
 
             <!-- Inputs ocultos para Importar Extrato e Foto da Nota -->
-            <input type="file" id="input-import-extrato" accept=".ofx,.qfx,.csv,.txt" style="display: none;">
+            <input type="file" id="input-import-extrato" accept=".pdf,.ofx,.qfx,.csv,.txt,.xlsx,.xls,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" style="display: none;">
             <input type="file" id="input-scan-nota" accept="image/*" capture="environment" style="display: none;">
             
             <div class="card mb-4 desktop-lancamentos-card">
@@ -48,7 +48,7 @@ window.Views.lancamentos = {
                     </div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <button type="button" class="btn-import-action" onclick="document.getElementById('input-import-extrato').click()">
-                            <i class="ph ph-file-arrow-up"></i> Importar Extrato (OFX/CSV)
+                            <i class="ph ph-file-arrow-up"></i> Importar Extrato (PDF/OFX/CSV/Excel)
                         </button>
                         <button type="button" class="btn-import-action btn-import-camera" onclick="document.getElementById('input-scan-nota').click()">
                             <i class="ph ph-camera"></i> Ler Nota (Foto)
@@ -115,7 +115,20 @@ window.Views.lancamentos = {
             
             <!-- Versão Desktop: Tabela de Lançamentos -->
             <div class="card desktop-lancamentos-table">
-                <h3 class="mb-4">Histórico de Lançamentos</h3>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;">
+                    <h3 style="margin: 0;">Histórico de Lançamentos</h3>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-sm btn-outline" onclick="window._exportExtrato('pdf')" title="Exportar em PDF">
+                            <i class="ph ph-file-pdf"></i> PDF
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline" onclick="window._exportExtrato('xlsx')" title="Exportar em Excel">
+                            <i class="ph ph-file-xls"></i> Excel
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline" onclick="window._exportExtrato('csv')" title="Exportar em CSV">
+                            <i class="ph ph-file-csv"></i> CSV
+                        </button>
+                    </div>
+                </div>
                 <div class="table-container">
                     <table>
                         <thead>
@@ -154,6 +167,9 @@ window.Views.lancamentos = {
                         <button type="button" class="btn-filter-pill" data-type="despesa" onclick="window._setMobileTxFilter('despesa')">Despesas</button>
                         <button type="button" class="btn-filter-pill" data-type="receita" onclick="window._setMobileTxFilter('receita')">Receitas</button>
                     </div>
+                    <button type="button" class="btn-filter-action-mobile" onclick="window._openExportOptionsModal()" title="Exportar Extrato">
+                        <i class="ph ph-export"></i>
+                    </button>
                     <button type="button" class="btn-filter-action-mobile ${hasFilterActive ? 'active' : ''}" onclick="App.openMobileFilterModal()" title="Filtrar Período">
                         <i class="ph ${hasFilterActive ? 'ph-funnel-simple-fill' : 'ph-funnel-simple'}"></i>
                         <span>${hasFilterActive ? filterLabel : 'Filtro'}</span>
@@ -381,7 +397,53 @@ window.Views.lancamentos = {
             ).join('');
         };
 
-        // Handler: Importar Extrato (OFX / CSV / TXT)
+        // === EXPORTAÇÃO DE EXTRATO (PDF / EXCEL / CSV) ===
+        window._exportExtrato = async (format) => {
+            const filtered = App.applyFilters(lancamentos, 'data', ['descricao', 'categoria', 'forma']);
+            if (!filtered || filtered.length === 0) {
+                Toast.warning('Nenhum lançamento para exportar com os filtros atuais.');
+                return;
+            }
+            const label = filterLabel || 'Todos os lançamentos';
+            try {
+                if (format === 'csv') {
+                    window.ImportadorLancamentos.exportToCSV(filtered);
+                    Toast.success('Extrato CSV exportado!');
+                } else if (format === 'xlsx') {
+                    Toast.info('Gerando planilha Excel...');
+                    await window.ImportadorLancamentos.exportToExcel(filtered);
+                    Toast.success('Extrato Excel exportado!');
+                } else if (format === 'pdf') {
+                    Toast.info('Gerando PDF do extrato...');
+                    await window.ImportadorLancamentos.exportToPDF(filtered, label);
+                    Toast.success('Extrato PDF gerado!');
+                }
+            } catch (err) {
+                Toast.error('Erro ao exportar: ' + (err.message || 'tente novamente'));
+            }
+        };
+
+        window._openExportOptionsModal = () => {
+            openImportModal('<i class="ph ph-export" style="color: var(--primary);"></i> Exportar Extrato');
+            modalBody.innerHTML = `
+                <p class="text-muted" style="font-size: 13px; margin-bottom: 14px;">
+                    Escolha o formato para exportar os lançamentos ${filterLabel ? `(${filterLabel})` : 'atuais'}:
+                </p>
+                <div style="display: flex; flex-direction: column; gap: 10px;">
+                    <button type="button" class="btn btn-primary btn-block" onclick="window._exportExtrato('pdf'); window._closeImportModal();" style="justify-content: flex-start; gap: 10px;">
+                        <i class="ph ph-file-pdf" style="font-size: 20px;"></i> Exportar em PDF
+                    </button>
+                    <button type="button" class="btn btn-outline btn-block" onclick="window._exportExtrato('xlsx'); window._closeImportModal();" style="justify-content: flex-start; gap: 10px;">
+                        <i class="ph ph-file-xls" style="font-size: 20px;"></i> Exportar em Excel (.xlsx)
+                    </button>
+                    <button type="button" class="btn btn-outline btn-block" onclick="window._exportExtrato('csv'); window._closeImportModal();" style="justify-content: flex-start; gap: 10px;">
+                        <i class="ph ph-file-csv" style="font-size: 20px;"></i> Exportar em CSV (Planilha)
+                    </button>
+                </div>
+            `;
+        };
+
+        // Handler: Importar Extrato (PDF / Excel / OFX / CSV / TXT)
         window._processImportExtratoFile = async (file) => {
             if (!file) return;
             if (!window.ImportadorLancamentos) {
@@ -398,12 +460,12 @@ window.Views.lancamentos = {
             `;
 
             try {
-                const parsed = await window.ImportadorLancamentos.parseFile(file, availableCategories, lancamentos);
+                const { transactions: parsed, detectedBalance } = await window.ImportadorLancamentos.parseFileDetailed(file, availableCategories, lancamentos);
                 if (!parsed || parsed.length === 0) {
                     modalBody.innerHTML = `
                         <div class="import-loading-box">
                             <i class="ph ph-warning-circle" style="font-size: 36px; color: var(--warning);"></i>
-                            <p>Nenhuma movimentação encontrada neste arquivo.<br><span class="text-muted" style="font-size:12px;">Use arquivos .OFX ou .CSV com colunas de Data, Descrição e Valor.</span></p>
+                            <p>Nenhuma movimentação encontrada neste arquivo.<br><span class="text-muted" style="font-size:12px;">Use extratos em .PDF, .OFX, .CSV, .TXT ou Excel (.XLSX/.XLS).</span></p>
                             <button type="button" class="btn btn-primary mt-3" onclick="window._closeImportModal()">Fechar</button>
                         </div>
                     `;
@@ -412,6 +474,7 @@ window.Views.lancamentos = {
 
                 const totalRec = parsed.filter(t => t.tipo === 'receita').reduce((s, t) => s + t.valor, 0);
                 const totalDesp = parsed.filter(t => t.tipo === 'despesa').reduce((s, t) => s + t.valor, 0);
+                const hasDetectedBal = detectedBalance !== null && !isNaN(detectedBalance);
 
                 modalBody.innerHTML = `
                     <div class="import-summary-bar">
@@ -423,6 +486,18 @@ window.Views.lancamentos = {
                             </div>
                         </div>
                         <button type="button" class="btn-toggle-all-import" id="btn-toggle-all-import">Desmarcar todos</button>
+                    </div>
+
+                    <div class="import-saldo-box">
+                        <div class="import-saldo-header">
+                            <label for="import-saldo-atual"><i class="ph ph-wallet"></i> Saldo atual mostrado no extrato (R$)</label>
+                            ${hasDetectedBal ? '<span class="import-dup-badge" style="background: rgba(10,147,150,0.16); color: var(--primary);">Detectado no extrato</span>' : ''}
+                        </div>
+                        <input type="number" step="0.01" inputmode="decimal" id="import-saldo-atual" class="input-control" value="${hasDetectedBal ? detectedBalance.toFixed(2) : ''}" placeholder="Ex: 1250,00 (opcional)">
+                        <label class="import-saldo-check-label">
+                            <input type="checkbox" id="import-manter-saldo" checked>
+                            <span>Manter este saldo no Dashboard (não descontar as saídas antigas do extrato)</span>
+                        </label>
                     </div>
 
                     <div class="import-items-list" id="import-items-list">
@@ -495,6 +570,15 @@ window.Views.lancamentos = {
                     try {
                         const { error } = await supabaseClient.from(KEYS.LANCAMENTOS).insert(selected);
                         if (error) throw error;
+
+                        const manterSaldo = document.getElementById('import-manter-saldo')?.checked;
+                        const saldoInformadoRaw = document.getElementById('import-saldo-atual')?.value;
+                        if (manterSaldo && saldoInformadoRaw !== '' && !isNaN(parseFloat(saldoInformadoRaw)) && typeof window.saveExtratoSaldoBase === 'function') {
+                            const latestDate = selected.map(s => s.data).sort().pop() || '';
+                            const mesRef = latestDate ? latestDate.slice(0, 7) : '';
+                            await window.saveExtratoSaldoBase(parseFloat(saldoInformadoRaw), mesRef);
+                        }
+
                         Toast.success(`${selected.length} lançamento(s) importado(s) com sucesso!`);
                         window._closeImportModal();
                         App.loadView('lancamentos');
@@ -597,6 +681,11 @@ window.Views.lancamentos = {
                                 ${cartaoOptions}
                             </select>
                         </div>
+                        ${result.rawText ? `
+                        <details class="ocr-raw-details">
+                            <summary>Ver texto lido da nota</summary>
+                            <pre>${result.rawText.replace(/</g, '&lt;')}</pre>
+                        </details>` : ''}
                         <button type="submit" class="btn btn-primary btn-block mt-2" id="btn-salvar-nota">
                             <i class="ph ph-check-circle"></i> Confirmar e Lançar
                         </button>

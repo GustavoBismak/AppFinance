@@ -978,7 +978,6 @@ window.FinAppIntelligence = (() => {
                     <div class="ia-quick-actions" style="margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap;">
                         <button class="btn btn-sm btn-primary" onclick="App.loadView('lancamentos')"><i class="ph ph-plus"></i> Novo Lançamento</button>
                         <button class="btn btn-sm btn-outline" onclick="App.loadView('contas')"><i class="ph ph-calendar-check"></i> Contas a Pagar</button>
-                        <button class="btn btn-sm btn-outline" onclick="App.loadView('conexoes')"><i class="ph ph-bank"></i> Conectar Banco</button>
                     </div>
                 </div>
             `;

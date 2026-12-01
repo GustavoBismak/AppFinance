@@ -3,6 +3,13 @@ const fs = require('fs');
 const vm = require('vm');
 
 // Mock browser environment
+const _now = new Date();
+const _curY = _now.getFullYear();
+const _curM = _now.getMonth(); // 0-indexed
+const _prevDate = new Date(_curY, _curM - 1, 1);
+const _curYM = `${_curY}-${String(_curM + 1).padStart(2, '0')}`;
+const _prevYM = `${_prevDate.getFullYear()}-${String(_prevDate.getMonth() + 1).padStart(2, '0')}`;
+
 const mockWindow = {
     Auth: {
         user: { id: 'test-user-123', email: 'test@finapp.com', user_metadata: { nome: 'Gustavo' } }
@@ -20,18 +27,18 @@ const mockWindow = {
             return [];
         },
         lancamentos: [
-            { id: '1', user_id: 'test-user-123', tipo: 'receita', valor: 8500, categoria: 'Salário', data: '2026-11-05', forma: 'Pix' },
-            { id: '2', user_id: 'test-user-123', tipo: 'despesa', valor: 2100, categoria: 'Alimentação', data: '2026-11-08', forma: 'Cartão de Débito' },
-            { id: '3', user_id: 'test-user-123', tipo: 'despesa', valor: 1400, categoria: 'Alimentação', data: '2026-10-15', forma: 'Pix' },
-            { id: '4', user_id: 'test-user-123', tipo: 'despesa', valor: 950, categoria: 'Transporte', data: '2026-11-10', forma: 'Pix' },
-            { id: '5', user_id: 'test-user-123', tipo: 'despesa', valor: 800, categoria: 'Transporte', data: '2026-10-12', forma: 'Pix' },
-            { id: '6', user_id: 'test-user-123', tipo: 'despesa', valor: 500, categoria: 'Lazer', data: '2026-11-18', forma: 'Pix' },
-            { id: '7', user_id: 'test-user-123', tipo: 'despesa', valor: 300, categoria: 'Transferência Interna', data: '2026-11-02', forma: 'Pix' }
+            { id: '1', user_id: 'test-user-123', tipo: 'receita', valor: 8500, categoria: 'Salário', data: `${_curYM}-05`, forma: 'Pix' },
+            { id: '2', user_id: 'test-user-123', tipo: 'despesa', valor: 2100, categoria: 'Alimentação', data: `${_curYM}-08`, forma: 'Cartão de Débito' },
+            { id: '3', user_id: 'test-user-123', tipo: 'despesa', valor: 1400, categoria: 'Alimentação', data: `${_prevYM}-15`, forma: 'Pix' },
+            { id: '4', user_id: 'test-user-123', tipo: 'despesa', valor: 950, categoria: 'Transporte', data: `${_curYM}-10`, forma: 'Pix' },
+            { id: '5', user_id: 'test-user-123', tipo: 'despesa', valor: 800, categoria: 'Transporte', data: `${_prevYM}-12`, forma: 'Pix' },
+            { id: '6', user_id: 'test-user-123', tipo: 'despesa', valor: 500, categoria: 'Lazer', data: `${_curYM}-18`, forma: 'Pix' },
+            { id: '7', user_id: 'test-user-123', tipo: 'despesa', valor: 300, categoria: 'Transferência Interna', data: `${_curYM}-02`, forma: 'Pix' }
         ],
         contas: [
-            { id: 'c1', user_id: 'test-user-123', nome: 'Aluguel', valor: 1500, vencimento: '2026-11-28', pago: false },
-            { id: 'c2', user_id: 'test-user-123', nome: 'Internet Fibra', valor: 150, vencimento: '2026-11-25', pago: false },
-            { id: 'c3', user_id: 'test-user-123', nome: 'Energia Elétrica', valor: 280, vencimento: '2026-11-10', pago: true }
+            { id: 'c1', user_id: 'test-user-123', nome: 'Aluguel', valor: 1500, vencimento: `${_curYM}-28`, pago: false },
+            { id: 'c2', user_id: 'test-user-123', nome: 'Internet Fibra', valor: 150, vencimento: `${_curYM}-25`, pago: false },
+            { id: 'c3', user_id: 'test-user-123', nome: 'Energia Elétrica', valor: 280, vencimento: `${_curYM}-10`, pago: true }
         ],
         bankAccounts: [
             { id: 'b1', user_id: 'test-user-123', name: 'Nubank', balance: 1500, available_balance: 1500, type: 'CHECKING', status: 'ACTIVE' },
@@ -131,7 +138,7 @@ async function runTests() {
         contas: mockWindow.Store.contas,
         bankAccounts: mockWindow.Store.bankAccounts,
         user: mockWindow.Auth.user
-    }, { mes: 10, ano: 2026, label: 'Novembro de 2026' });
+    }, { mes: _curM, ano: _curY, label: 'Mês Atual' });
     // Total expenses should be 2100 (Alimentação) + 950 (Transporte) + 500 (Lazer) = 3550.
     // 300 of Transferência Interna must NOT be counted!
     assert(metricsAtual.despesas === 3550, `Despesas reais neutralizam Transferência Interna (Esperado: 3550, Obtido: ${metricsAtual.despesas})`);

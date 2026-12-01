@@ -53,6 +53,61 @@ window.updateHeaderAvatar = () => {
     }
 };
 
+window.getExtratoSaldoBase = () => {
+    const user = window.Auth?.user;
+    const metaSaldo = user?.user_metadata?.extrato_saldo_base;
+    if (metaSaldo && typeof metaSaldo === 'object' && metaSaldo.saldo !== undefined && metaSaldo.saldo !== null) {
+        return metaSaldo;
+    }
+    if (user?.id) {
+        try {
+            const raw = localStorage.getItem(`finapp_extrato_saldo_${user.id}`);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && parsed.saldo !== undefined && parsed.saldo !== null) return parsed;
+            }
+        } catch (_) {}
+    }
+    return null;
+};
+
+window.saveExtratoSaldoBase = async (saldo, mesRef) => {
+    const user = window.Auth?.user;
+    if (!user || isNaN(parseFloat(saldo))) return false;
+    const payload = {
+        saldo: parseFloat(saldo),
+        mes_ref: mesRef || '',
+        updated_at: new Date(Date.now() + 2500).toISOString()
+    };
+    try { localStorage.setItem(`finapp_extrato_saldo_${user.id}`, JSON.stringify(payload)); } catch (_) {}
+    try {
+        const { data, error } = await supabaseClient.auth.updateUser({
+            data: { extrato_saldo_base: payload }
+        });
+        if (!error && data?.user) {
+            Auth.user = data.user;
+        }
+    } catch (e) {
+        console.warn('[ExtratoSaldoBase] Erro ao salvar no metadata:', e);
+    }
+    return true;
+};
+
+window.clearExtratoSaldoBase = async () => {
+    const user = window.Auth?.user;
+    if (user?.id) {
+        try { localStorage.removeItem(`finapp_extrato_saldo_${user.id}`); } catch (_) {}
+    }
+    try {
+        const { data, error } = await supabaseClient.auth.updateUser({
+            data: { extrato_saldo_base: null }
+        });
+        if (!error && data?.user) {
+            Auth.user = data.user;
+        }
+    } catch (_) {}
+};
+
 const App = {
     currentView: 'dashboard',
 
@@ -335,7 +390,7 @@ const App = {
             input.accept = 'image/*';
             input.setAttribute('capture', 'environment');
         } else {
-            input.accept = '.ofx,.qfx,.csv,.txt';
+            input.accept = '.pdf,.ofx,.qfx,.csv,.txt,.xlsx,.xls,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel';
         }
         document.body.appendChild(input);
         input.addEventListener('change', async (e) => {

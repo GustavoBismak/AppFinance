@@ -377,11 +377,7 @@ window.Views.cartoes = {
                         <button class="btn btn-outline" id="btn-sync-all-cards" style="display: flex; align-items: center; gap: 6px;">
                             <i class="ph ph-arrows-clockwise"></i> Atualizar Faturas
                         </button>
-                    ` : `
-                        <button class="btn btn-outline" onclick="App.loadView('conexoes')" style="display: flex; align-items: center; gap: 6px;">
-                            <i class="ph ph-bank"></i> Conectar Banco
-                        </button>
-                    `}
+                    ` : ''}
                     <button class="btn btn-primary" id="btn-novo-cartao" style="display: flex; align-items: center; gap: 6px;">
                         <i class="ph ph-plus"></i> Novo Cartão Manual
                     </button>
@@ -464,24 +460,7 @@ window.Views.cartoes = {
                         ${processedOfCards.map(buildOpenFinanceCardItem).join('')}
                     </div>
                 </div>
-            ` : `
-                <div class="card mb-4" style="background: rgba(10,147,150,0.06); border: 1px dashed var(--primary); padding: 20px; border-radius: 12px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
-                    <div style="display: flex; align-items: center; gap: 14px;">
-                        <div style="width: 44px; height: 44px; border-radius: 12px; background: rgba(10,147,150,0.15); display: flex; align-items: center; justify-content: center; color: var(--primary); font-size: 22px;">
-                            <i class="ph ph-credit-card"></i>
-                        </div>
-                        <div>
-                            <strong style="font-size: 15px;">Deseja sincronizar seus cartões automaticamente?</strong>
-                            <p class="text-muted" style="font-size: 13px; margin: 2px 0 0 0;">
-                                Conecte seu banco (Nubank, BB, Inter, Itaú, etc.) no Open Finance para importar faturas e limites em tempo real.
-                            </p>
-                        </div>
-                    </div>
-                    <button class="btn btn-primary" onclick="App.loadView('conexoes')" style="font-size: 13px; padding: 10px 18px; font-weight: 600;">
-                        <i class="ph ph-plug"></i> Conectar Cartões
-                    </button>
-                </div>
-            `}
+            ` : ''}
 
             <!-- SEÇÃO 2: Cartões Manuais -->
             <div class="mb-4">

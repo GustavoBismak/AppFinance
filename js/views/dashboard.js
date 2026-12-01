@@ -57,9 +57,45 @@ window.Views.dashboard = {
             // Se há contas bancárias conectadas via Open Finance, o saldo real é o saldo das contas correntes/poupança conectadas!
             const contasCorrentesConectadas = (bankAccounts || []).filter(a => !isCreditCardAccount(a));
             const temBancosConectados = contasCorrentesConectadas.length > 0;
-            const saldoCalculado = receitas - despesasParaSaldo;
+
+            // Se o usuário importou um extrato com Saldo Atual definido, mantemos esse saldo sem descontar saídas antigas
+            const extratoSaldoBase = (typeof window.getExtratoSaldoBase === 'function') ? window.getExtratoSaldoBase() : null;
+            const activeFilterMonth = (App.globalFilters.ano && App.globalFilters.mes)
+                ? `${App.globalFilters.ano}-${App.globalFilters.mes}`
+                : '';
+            const usaSaldoExtrato = Boolean(
+                extratoSaldoBase &&
+                !temBancosConectados &&
+                !App.globalFilters.busca &&
+                (!activeFilterMonth || !extratoSaldoBase.mes_ref || activeFilterMonth === extratoSaldoBase.mes_ref)
+            );
+
+            let saldoCalculado = receitas - despesasParaSaldo;
+            if (usaSaldoExtrato) {
+                let deltaPosterior = 0;
+                const refTime = extratoSaldoBase.updated_at ? new Date(extratoSaldoBase.updated_at).getTime() : 0;
+                todosLancamentos.forEach(l => {
+                    if (l.categoria === 'Transferência Interna') return;
+                    const createdMs = l.created_at ? new Date(l.created_at).getTime() : 0;
+                    if (createdMs > refTime) {
+                        const val = parseFloat(l.valor) || 0;
+                        if (l.tipo === 'receita') deltaPosterior += val;
+                        else if (l.tipo === 'despesa' && l.forma !== 'Cartão de Crédito') deltaPosterior -= val;
+                    }
+                });
+                saldoCalculado = (parseFloat(extratoSaldoBase.saldo) || 0) + deltaPosterior;
+            }
+
             const saldoConsolidado = temBancosConectados ? totalBancario : saldoCalculado;
             const economia = receitas > 0 ? (((receitas - despesas) / receitas) * 100).toFixed(1) : 0;
+
+            window._resetExtratoSaldoBase = async () => {
+                if (typeof window.clearExtratoSaldoBase === 'function') {
+                    await window.clearExtratoSaldoBase();
+                    Toast.info('Saldo voltou a ser calculado pelas movimentações.');
+                    App.loadView('dashboard');
+                }
+            };
 
             // Barra de Detalhamento por Banco Conectado
             const bancosBreakdown = (bankConnections && bankConnections.length > 0) ? `
@@ -231,6 +267,12 @@ window.Views.dashboard = {
                                 <i class="ph ${temBancosConectados ? 'ph-vault' : 'ph-wallet'} text-primary" style="font-size: 24px"></i>
                             </div>
                             <h2 class="${saldoConsolidado >= 0 ? 'text-success' : 'text-danger'}" style="font-size: 28px">${App.formatCurrency(saldoConsolidado)}</h2>
+                            ${usaSaldoExtrato ? `
+                                <span class="text-muted" style="font-size: 11.5px; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                                    <span><i class="ph ph-file-text text-primary"></i> Baseado no extrato importado</span>
+                                    <button type="button" onclick="window._resetExtratoSaldoBase()" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 11px; text-decoration: underline;" title="Voltar ao cálculo automático">Recalcular</button>
+                                </span>
+                            ` : ''}
                             ${temBancosConectados ? `
                                 <span class="text-muted" style="font-size: 12px; margin-top: 4px; display: flex; align-items: center; gap: 4px;">
                                     <i class="ph ph-bank text-primary"></i> ${contasCorrentesConectadas.length} ${contasCorrentesConectadas.length === 1 ? 'conta em banco' : 'contas em bancos'}
@@ -419,6 +461,12 @@ window.Views.dashboard = {
                             <h1 class="${saldoConsolidado >= 0 ? 'text-success' : 'text-danger'}">
                                 ${App.formatCurrency(saldoConsolidado, true)}
                             </h1>
+                            ${usaSaldoExtrato ? `
+                                <div style="display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 11.5px; color: var(--text-muted);">
+                                    <span><i class="ph ph-file-text text-primary"></i> Saldo do extrato importado</span>
+                                    <button type="button" onclick="window._resetExtratoSaldoBase()" style="background: rgba(255,255,255,0.06); border: 1px solid var(--border); color: var(--text-muted); border-radius: 6px; padding: 1px 6px; font-size: 10.5px; cursor: pointer;">Recalcular</button>
+                                </div>
+                            ` : ''}
                         </div>
                         <div class="hero-sub-stats">
                             <div class="hero-stat-col">
