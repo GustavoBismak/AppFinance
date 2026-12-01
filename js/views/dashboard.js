@@ -97,6 +97,86 @@ window.Views.dashboard = {
                 }
             };
 
+            // Marcadores de Limite de Gastos do Mês (Geral + Específicos)
+            const limitsConfig = window.SpendingLimits ? window.SpendingLimits.get() : { geral: null, especificos: [] };
+            const limitsProgress = window.SpendingLimits ? window.SpendingLimits.computeProgress(lancamentos, limitsConfig) : { geral: null, especificos: [] };
+            const hasAnyLimit = Boolean(limitsProgress.geral || (limitsProgress.especificos && limitsProgress.especificos.length > 0));
+
+            const buildLimitBarHtml = (label, icon, status, isMobile = false) => {
+                const colorMap = {
+                    ok: 'var(--primary)',
+                    warning: '#f59e0b',
+                    danger: 'var(--danger)'
+                };
+                const barColor = colorMap[status.state] || 'var(--primary)';
+                const statusText = status.restante >= 0
+                    ? `Restam ${App.formatCurrency(status.restante, isMobile)}`
+                    : `Passou ${App.formatCurrency(Math.abs(status.restante), isMobile)}`;
+
+                return `
+                    <div class="spending-limit-item ${status.state === 'danger' ? 'is-over' : ''}">
+                        <div class="spending-limit-top">
+                            <span class="spending-limit-name"><i class="ph ${icon}" style="color: ${barColor};"></i> ${label}</span>
+                            <span class="spending-limit-pct" style="color: ${barColor};">${status.pctRaw}%</span>
+                        </div>
+                        <div class="spending-limit-track">
+                            <div class="spending-limit-fill" style="width: ${status.pct}%; background: ${barColor};"></div>
+                        </div>
+                        <div class="spending-limit-bottom">
+                            <span>${App.formatCurrency(status.gasto, isMobile)} de ${App.formatCurrency(status.limite, isMobile)}</span>
+                            <strong style="color: ${status.restante >= 0 ? 'var(--text-main)' : 'var(--danger)'};">${statusText}</strong>
+                        </div>
+                    </div>
+                `;
+            };
+
+            const renderSpendingLimitsSection = (isMobile = false) => {
+                if (!hasAnyLimit) {
+                    return `
+                        <div class="card mb-4 spending-limits-card spending-limits-empty">
+                            <div class="spending-empty-row">
+                                <div class="spending-empty-info">
+                                    <div class="spending-empty-icon"><i class="ph ph-gauge"></i></div>
+                                    <div>
+                                        <strong>Marcador de Gastos do Mês</strong>
+                                        <p class="text-muted">Defina um teto geral e limites específicos (ex: R$ 200 para iFood).</p>
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-primary btn-sm" onclick="window.SpendingLimits.openModal()">
+                                    <i class="ph ph-plus"></i> Definir Limite
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                return `
+                    <div class="card mb-4 spending-limits-card">
+                        <div class="flex justify-between items-center mb-3" style="gap: 10px;">
+                            <div class="flex items-center gap-2">
+                                <i class="ph ph-gauge text-primary" style="font-size: 20px;"></i>
+                                <h3 style="margin: 0; font-size: ${isMobile ? '15px' : '16px'}; font-weight: 700;">Marcador de Gastos</h3>
+                            </div>
+                            <button type="button" class="btn-link-action" onclick="window.SpendingLimits.openModal()" style="display: inline-flex; align-items: center; gap: 4px;">
+                                <i class="ph ph-sliders"></i> Configurar
+                            </button>
+                        </div>
+
+                        ${limitsProgress.geral ? `
+                            <div class="spending-geral-wrap mb-3">
+                                ${buildLimitBarHtml('Limite Geral do Mês', 'ph-wallet', limitsProgress.geral, isMobile)}
+                            </div>
+                        ` : ''}
+
+                        ${limitsProgress.especificos.length > 0 ? `
+                            <div class="spending-specific-grid ${isMobile ? 'is-mobile' : ''}">
+                                ${limitsProgress.especificos.map(item => buildLimitBarHtml(item.nome, 'ph-tag', item, isMobile)).join('')}
+                            </div>
+                        ` : ''}
+                    </div>
+                `;
+            };
+
             // Barra de Detalhamento por Banco Conectado
             const bancosBreakdown = (bankConnections && bankConnections.length > 0) ? `
                 <div class="card mb-4" style="padding: 12px 18px; background: rgba(26,29,36,0.6); border: 1px solid var(--border);">
@@ -321,6 +401,8 @@ window.Views.dashboard = {
 
                     ${bancosBreakdown}
 
+                    ${renderSpendingLimitsSection(false)}
+
                     <div class="grid grid-2">
                         <div class="card">
                             <h3 class="mb-4">Evolução Mensal</h3>
@@ -517,6 +599,9 @@ window.Views.dashboard = {
 
                     <!-- Instituições Conectadas Mobile -->
                     ${mobileBancosBreakdown}
+
+                    <!-- Marcador de Gastos do Mês Mobile -->
+                    ${renderSpendingLimitsSection(true)}
 
                     <!-- Gráfico de Categorias Mobile -->
                     <div class="card mb-4 mobile-chart-box">

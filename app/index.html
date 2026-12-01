@@ -91,7 +91,7 @@
     </script>
     
     <!-- CSS -->
-    <link rel="stylesheet" href="/style.css?v=5.2">
+    <link rel="stylesheet" href="/style.css?v=5.3">
 </head>
 <body>
     <!-- Splash & Money Loading Animation (Entrada Financeira) -->
@@ -635,6 +635,21 @@
         </div>
     </div>
 
+    <!-- Modal Global: Marcadores de Limite de Gastos do Mês -->
+    <div id="modal-spending-limits" class="modal-import-overlay" style="display: none;">
+        <div class="modal-quick-add-backdrop" onclick="window.SpendingLimits.closeModal()"></div>
+        <div class="modal-quick-add-sheet import-modal-sheet">
+            <div class="sheet-drag-handle"></div>
+            <div class="sheet-header">
+                <h3><i class="ph ph-gauge" style="color: var(--primary);"></i> Marcadores de Gastos do Mês</h3>
+                <button type="button" class="btn-close-sheet" onclick="window.SpendingLimits.closeModal()" aria-label="Fechar">
+                    <i class="ph ph-x"></i>
+                </button>
+            </div>
+            <div id="spending-limits-body" class="import-modal-body"></div>
+        </div>
+    </div>
+
     <!-- Modal Global: Importação de Extrato e Leitura de Nota Fiscal -->
     <div id="modal-import-lancamentos" class="modal-import-overlay" style="display: none;">
         <div class="modal-quick-add-backdrop" onclick="window._closeImportModal()"></div>
@@ -654,7 +669,7 @@
     <script src="/js/supabase.js"></script>
     <script src="/js/store.js"></script>
     <script src="/js/theme.js?v=1.0"></script>
-    <script src="/js/main.js?v=3.8"></script>
+    <script src="/js/main.js?v=3.9"></script>
     <script src="/js/custom-select.js?v=2.7"></script>
     <script src="/js/onboarding.js"></script>
     <script src="/js/subscription.js?v=2.9"></script>
@@ -662,7 +677,7 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) -->
     <script src="https://cdn.jsdelivr.net/npm/pluggy-connect-sdk@latest/dist/main.js"></script>
     <script src="/js/open-finance.js?v=4.0"></script>
-    <script src="/js/views/dashboard.js?v=4.4"></script>
+    <script src="/js/views/dashboard.js?v=4.5"></script>
     <script src="/js/import-lancamentos.js?v=1.3"></script>
     <script src="/js/views/lancamentos.js?v=4.8"></script>
     <script src="/js/views/conexoes.js?v=4.3"></script>

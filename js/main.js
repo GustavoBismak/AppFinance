@@ -108,6 +108,254 @@ window.clearExtratoSaldoBase = async () => {
     } catch (_) {}
 };
 
+window.SpendingLimits = {
+    normalize: (str) => String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(),
+
+    get: () => {
+        const user = window.Auth?.user;
+        const meta = user?.user_metadata?.spending_limits;
+        if (meta && typeof meta === 'object') {
+            return {
+                geral: (meta.geral !== undefined && meta.geral !== null && !isNaN(parseFloat(meta.geral))) ? parseFloat(meta.geral) : null,
+                especificos: Array.isArray(meta.especificos) ? meta.especificos : []
+            };
+        }
+        if (user?.id) {
+            try {
+                const raw = localStorage.getItem(`finapp_spending_limits_${user.id}`);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    return {
+                        geral: (parsed?.geral !== undefined && parsed?.geral !== null && !isNaN(parseFloat(parsed.geral))) ? parseFloat(parsed.geral) : null,
+                        especificos: Array.isArray(parsed?.especificos) ? parsed.especificos : []
+                    };
+                }
+            } catch (_) {}
+        }
+        return { geral: null, especificos: [] };
+    },
+
+    save: async (limits) => {
+        const user = window.Auth?.user;
+        if (!user) return false;
+        const clean = {
+            geral: (limits.geral !== null && limits.geral !== '' && !isNaN(parseFloat(limits.geral)) && parseFloat(limits.geral) > 0)
+                ? parseFloat(limits.geral)
+                : null,
+            especificos: Array.isArray(limits.especificos)
+                ? limits.especificos.filter(x => x && x.nome && parseFloat(x.limite) > 0).map(x => ({
+                    id: x.id || ('lim_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+                    nome: String(x.nome).trim(),
+                    limite: parseFloat(x.limite)
+                }))
+                : []
+        };
+        try { localStorage.setItem(`finapp_spending_limits_${user.id}`, JSON.stringify(clean)); } catch (_) {}
+        try {
+            const { data, error } = await supabaseClient.auth.updateUser({
+                data: { spending_limits: clean }
+            });
+            if (error) throw error;
+            if (data?.user) Auth.user = data.user;
+        } catch (err) {
+            console.warn('[SpendingLimits] Erro ao sincronizar metadata:', err);
+        }
+        return clean;
+    },
+
+    computeProgress: (lancamentos, limits) => {
+        const norm = window.SpendingLimits.normalize;
+        const despesasReais = (lancamentos || []).filter(l => l.tipo === 'despesa' && l.categoria !== 'Transferência Interna');
+        const totalGastoGeral = despesasReais.reduce((acc, l) => acc + (parseFloat(l.valor) || 0), 0);
+
+        const buildStatus = (gasto, limite) => {
+            const pctRaw = limite > 0 ? (gasto / limite) * 100 : 0;
+            const pct = Math.min(pctRaw, 100);
+            const restante = limite - gasto;
+            let state = 'ok';
+            if (pctRaw >= 100) state = 'danger';
+            else if (pctRaw >= 75) state = 'warning';
+            return { gasto, limite, pct: pct.toFixed(1), pctRaw: pctRaw.toFixed(0), restante, state };
+        };
+
+        const geral = limits.geral > 0 ? buildStatus(totalGastoGeral, limits.geral) : null;
+        const especificos = (limits.especificos || []).map(item => {
+            const termo = norm(item.nome);
+            const gastoItem = despesasReais.reduce((acc, l) => {
+                const descNorm = norm(l.descricao);
+                const catNorm = norm(l.categoria);
+                if (descNorm.includes(termo) || catNorm.includes(termo)) {
+                    return acc + (parseFloat(l.valor) || 0);
+                }
+                return acc;
+            }, 0);
+            return { ...item, ...buildStatus(gastoItem, parseFloat(item.limite)) };
+        });
+
+        return { geral, especificos };
+    },
+
+    openModal: async () => {
+        const modal = document.getElementById('modal-spending-limits');
+        if (!modal) return;
+        await window.SpendingLimits.renderModalBody();
+        modal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+        setTimeout(() => modal.classList.add('is-open'), 10);
+    },
+
+    closeModal: () => {
+        const modal = document.getElementById('modal-spending-limits');
+        if (!modal) return;
+        modal.classList.remove('is-open');
+        document.body.style.overflow = '';
+        setTimeout(() => { modal.style.display = 'none'; }, 250);
+    },
+
+    renderModalBody: async () => {
+        const body = document.getElementById('spending-limits-body');
+        if (!body) return;
+        const limits = window.SpendingLimits.get();
+        let categoriasUser = [];
+        try {
+            const cats = await Store.get(KEYS.CATEGORIAS) || [];
+            categoriasUser = cats.map(c => c.nome);
+        } catch (_) {}
+
+        const sugestoes = [...new Set(['iFood', 'Uber', 'Supermercado', 'Lazer', 'Farmácia', 'Delivery', ...categoriasUser])].slice(0, 10);
+
+        body.innerHTML = `
+            <div class="spending-modal-section">
+                <div class="spending-section-title">
+                    <i class="ph ph-gauge" style="color: var(--primary);"></i>
+                    <span>Limite Geral do Mês</span>
+                </div>
+                <p class="text-muted" style="font-size: 12.5px; margin: 0 0 10px 0;">
+                    Quanto no máximo você deseja gastar no mês somando todas as despesas.
+                </p>
+                <div class="spending-inline-form">
+                    <input type="number" step="0.01" inputmode="decimal" id="limit-geral-input" class="input-control" value="${limits.geral || ''}" placeholder="Ex: 3000,00">
+                    <button type="button" class="btn btn-primary" id="btn-save-geral-limit">Salvar</button>
+                    ${limits.geral ? `<button type="button" class="btn btn-outline" id="btn-clear-geral-limit" title="Remover limite geral"><i class="ph ph-trash"></i></button>` : ''}
+                </div>
+            </div>
+
+            <hr style="border: none; border-top: 1px solid var(--border); margin: 16px 0;">
+
+            <div class="spending-modal-section">
+                <div class="spending-section-title">
+                    <i class="ph ph-tag" style="color: #f5cb5c;"></i>
+                    <span>Limite Específico (ex: R$ 200 para iFood)</span>
+                </div>
+                <p class="text-muted" style="font-size: 12.5px; margin: 0 0 10px 0;">
+                    Digite um nome, loja, app ou categoria para o FinApp somar automaticamente seus gastos com ele.
+                </p>
+                <div class="spending-suggestions mb-2">
+                    ${sugestoes.map(s => `<button type="button" class="spending-chip-sug" data-val="${s}">${s}</button>`).join('')}
+                </div>
+                <form id="form-add-specific-limit" class="spending-specific-form">
+                    <input type="text" id="limit-spec-nome" class="input-control" placeholder="Ex: iFood, Uber, Lazer..." required>
+                    <input type="number" step="0.01" inputmode="decimal" id="limit-spec-valor" class="input-control" placeholder="Valor (R$)" required>
+                    <button type="submit" class="btn btn-primary"><i class="ph ph-plus"></i> Adicionar</button>
+                </form>
+
+                <div class="spending-list-manage mt-3">
+                    ${limits.especificos.length === 0
+                        ? '<p class="text-muted text-center" style="font-size: 12.5px; padding: 12px 0;">Nenhum marcador específico criado ainda.</p>'
+                        : limits.especificos.map(item => `
+                            <div class="spending-manage-row">
+                                <div>
+                                    <strong>${item.nome}</strong>
+                                    <span class="text-muted" style="font-size: 12px; display: block;">Limite: ${App.formatCurrency(item.limite)} / mês</span>
+                                </div>
+                                <button type="button" class="btn btn-del-specific-limit" data-id="${item.id}" style="padding: 6px 10px; background: rgba(230,57,70,0.1); color: var(--danger); border-radius: 8px; border: none; cursor: pointer;">
+                                    <i class="ph ph-trash"></i>
+                                </button>
+                            </div>
+                        `).join('')
+                    }
+                </div>
+            </div>
+        `;
+
+        // Chips de sugestão
+        body.querySelectorAll('.spending-chip-sug').forEach(chip => {
+            chip.addEventListener('click', () => {
+                const input = document.getElementById('limit-spec-nome');
+                if (input) {
+                    input.value = chip.dataset.val;
+                    document.getElementById('limit-spec-valor')?.focus();
+                }
+            });
+        });
+
+        // Salvar Geral
+        document.getElementById('btn-save-geral-limit')?.addEventListener('click', async () => {
+            const rawVal = document.getElementById('limit-geral-input')?.value;
+            const parsed = parseFloat(rawVal);
+            if (!parsed || parsed <= 0) {
+                Toast.warning('Informe um valor válido maior que zero.');
+                return;
+            }
+            const cur = window.SpendingLimits.get();
+            await window.SpendingLimits.save({ ...cur, geral: parsed });
+            Toast.success('Limite geral do mês salvo!');
+            await window.SpendingLimits.renderModalBody();
+            if (App.currentView === 'dashboard') App.loadView('dashboard');
+        });
+
+        // Remover Geral
+        document.getElementById('btn-clear-geral-limit')?.addEventListener('click', async () => {
+            const cur = window.SpendingLimits.get();
+            await window.SpendingLimits.save({ ...cur, geral: null });
+            Toast.info('Limite geral removido.');
+            await window.SpendingLimits.renderModalBody();
+            if (App.currentView === 'dashboard') App.loadView('dashboard');
+        });
+
+        // Adicionar Específico
+        document.getElementById('form-add-specific-limit')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const nome = document.getElementById('limit-spec-nome').value.trim();
+            const valor = parseFloat(document.getElementById('limit-spec-valor').value);
+            if (!nome || !valor || valor <= 0) {
+                Toast.warning('Preencha o nome e um limite válido.');
+                return;
+            }
+            const cur = window.SpendingLimits.get();
+            const normName = window.SpendingLimits.normalize(nome);
+            const existingIdx = cur.especificos.findIndex(x => window.SpendingLimits.normalize(x.nome) === normName);
+            if (existingIdx >= 0) {
+                cur.especificos[existingIdx].limite = valor;
+                cur.especificos[existingIdx].nome = nome;
+            } else {
+                cur.especificos.push({
+                    id: 'lim_' + Date.now(),
+                    nome,
+                    limite: valor
+                });
+            }
+            await window.SpendingLimits.save(cur);
+            Toast.success(`Marcador "${nome}" (${App.formatCurrency(valor)}) salvo!`);
+            await window.SpendingLimits.renderModalBody();
+            if (App.currentView === 'dashboard') App.loadView('dashboard');
+        });
+
+        // Remover Específico
+        body.querySelectorAll('.btn-del-specific-limit').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const id = btn.dataset.id;
+                const cur = window.SpendingLimits.get();
+                cur.especificos = cur.especificos.filter(x => String(x.id) !== String(id));
+                await window.SpendingLimits.save(cur);
+                Toast.info('Marcador removido.');
+                await window.SpendingLimits.renderModalBody();
+                if (App.currentView === 'dashboard') App.loadView('dashboard');
+            });
+        });
+    }
+};
+
 const App = {
     currentView: 'dashboard',
 
