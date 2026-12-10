@@ -71,13 +71,16 @@ window.getExtratoSaldoBase = () => {
     return null;
 };
 
-window.saveExtratoSaldoBase = async (saldo, mesRef) => {
+window.saveExtratoSaldoBase = async (saldo, mesRef, serverRefTimestamp) => {
     const user = window.Auth?.user;
     if (!user || isNaN(parseFloat(saldo))) return false;
+    const refIso = serverRefTimestamp
+        ? new Date(new Date(serverRefTimestamp).getTime() + 1000).toISOString()
+        : new Date(Date.now() + 10000).toISOString();
     const payload = {
         saldo: parseFloat(saldo),
         mes_ref: mesRef || '',
-        updated_at: new Date(Date.now() + 2500).toISOString()
+        updated_at: refIso
     };
     try { localStorage.setItem(`finapp_extrato_saldo_${user.id}`, JSON.stringify(payload)); } catch (_) {}
     try {
@@ -178,13 +181,26 @@ window.SpendingLimits = {
             return { gasto, limite, pct: pct.toFixed(1), pctRaw: pctRaw.toFixed(0), restante, state };
         };
 
+        const aliasMap = {
+            ifood: ['ifood', 'ifd*', 'ifd ', 'i food', 'if00d', '1food', 'pag*ifood', 'mp *ifood'],
+            uber: ['uber', 'uber *', 'uber trip', 'uber eats'],
+            mercadolivre: ['mercadolivre', 'mercado livre', 'mp *mercado'],
+            delivery: ['delivery', 'ifood', 'ifd*', 'rappi', 'ubereats', 'ze delivery']
+        };
+
         const geral = limits.geral > 0 ? buildStatus(totalGastoGeral, limits.geral) : null;
         const especificos = (limits.especificos || []).map(item => {
             const termo = norm(item.nome);
+            const termoCompact = termo.replace(/\s+/g, '');
+            const aliases = aliasMap[termoCompact] || [termo];
+
             const gastoItem = despesasReais.reduce((acc, l) => {
                 const descNorm = norm(l.descricao);
                 const catNorm = norm(l.categoria);
-                if (descNorm.includes(termo) || catNorm.includes(termo)) {
+                const matched = aliases.some(a => descNorm.includes(a) || catNorm.includes(a))
+                    || descNorm.includes(termo)
+                    || catNorm.includes(termo);
+                if (matched) {
                     return acc + (parseFloat(l.valor) || 0);
                 }
                 return acc;

@@ -8,7 +8,7 @@ window.ImportadorLancamentos = {
             typeHint: 'receita'
         },
         {
-            keywords: ['ifood', 'rappi', 'ubereats', 'uber eats', 'supermercado', 'mercado', 'atacadao', 'atacadão', 'assai', 'assaí', 'carrefour', 'pao de acucar', 'extra', 'padaria', 'restaurante', 'lanchonete', 'burger', 'mcdonald', 'bk ', 'pizza', 'sushi', 'acougue', 'açougue', 'hortifruti', 'cafe', 'café', 'sorvete', 'confeitaria', 'almoco', 'almoço', 'jantar', 'marmita'],
+            keywords: ['ifood', 'ifd*', 'ifd ', 'i food', 'if00d', '1food', 'pag*ifood', 'mp *ifood', 'ifood.com', 'ifood club', 'rappi', 'ubereats', 'uber eats', 'supermercado', 'mercado', 'atacadao', 'atacadão', 'assai', 'assaí', 'carrefour', 'pao de acucar', 'extra', 'padaria', 'restaurante', 'lanchonete', 'burger', 'mcdonald', 'bk ', 'pizza', 'sushi', 'acougue', 'açougue', 'hortifruti', 'cafe', 'café', 'sorvete', 'confeitaria', 'almoco', 'almoço', 'jantar', 'marmita', 'delivery'],
             category: 'Alimentação'
         },
         {
@@ -107,6 +107,39 @@ window.ImportadorLancamentos = {
         if (norm.includes('debito') || norm.includes('compra cartao')) return 'Cartão de Débito';
         if (norm.includes('dinheiro') || norm.includes('saque')) return 'Dinheiro';
         return 'Pix';
+    },
+
+    isBalanceOrSummaryText: (text) => {
+        const norm = window.ImportadorLancamentos.normalizeText(text).replace(/\s+/g, ' ');
+        if (!norm) return true;
+        // Remove espaços entre letras caso PDF venha "S A L D O"
+        const compact = norm.replace(/\b([a-z])\s+(?=[a-z]\b)/g, '$1');
+        const balanceTerms = [
+            'saldo do dia', 'saldo anterior', 'saldo final', 'saldo atual', 'saldo em conta',
+            'saldo disponivel', 'saldo parcial', 'saldo credor', 'saldo devedor', 'saldo bloqueado',
+            'saldo total', 'saldo projetado', 'saldo positivo', 'saldo negativo', 'saldo dia',
+            'sdo do dia', 'sdo anterior', 'sdo atual', 'sdo final', 'sdo disp',
+            'total de entradas', 'total de saidas', 'rendimento liquido',
+            'ouvidoria', 'sac ', 'atendimento', 'cnpj', 'agencia', 'conta corrente', 'extrato de',
+            'resumo do dia', 'valor do saldo'
+        ];
+        if (balanceTerms.some(t => norm.includes(t) || compact.includes(t))) return true;
+        if (/^(?:saldo|sdo)\b/.test(norm)) return true;
+        return false;
+    },
+
+    looksLikeExpense: (descricao) => {
+        const norm = window.ImportadorLancamentos.normalizeText(descricao);
+        const expenseHints = [
+            'ifood', 'ifd*', 'ifd ', 'i food', 'rappi', 'uber', '99 ', '99app',
+            'mercado', 'supermercado', 'padaria', 'restaurante', 'lanchonete', 'farmacia', 'drogaria',
+            'posto', 'gasolina', 'combustivel', 'shell', 'ipiranga', 'petrobras',
+            'compra', 'pagamento', 'pagto', 'pix enviado', 'enviado', 'debito', 'saque',
+            'tarifa', 'iof', 'anuidade', 'fatura', 'transferencia realizada',
+            'netflix', 'spotify', 'amazon', 'mercadolivre', 'mercado livre', 'shopee', 'shein', 'magalu',
+            'aluguel', 'condominio', 'energia', 'enel', 'cpfl', 'agua', 'sabesp', 'internet', 'vivo', 'claro', 'tim '
+        ];
+        return expenseHints.some(h => norm.includes(h));
     },
 
     parseMoneyValue: (raw) => {
@@ -231,6 +264,7 @@ window.ImportadorLancamentos = {
             if (!data || isNaN(rawVal) || rawVal === 0) continue;
 
             const descricao = (memo || name || 'Movimentação Bancária').replace(/\s+/g, ' ').trim();
+            if (window.ImportadorLancamentos.isBalanceOrSummaryText(descricao)) continue;
             const isReceita = rawVal > 0 || (trnType === 'CREDIT' && rawVal >= 0);
             const tipo = isReceita ? 'receita' : 'despesa';
             const valor = Math.abs(rawVal);
@@ -301,6 +335,7 @@ window.ImportadorLancamentos = {
         let idxData = findCol(['data', 'date', 'dt', 'movimento', 'vencimento']);
         let idxDesc = findCol(['descri', 'historico', 'lancamento', 'title', 'estabelecimento', 'memo', 'detalhe', 'nome']);
         let idxVal = findCol(['valor', 'amount', 'value', 'quantia']);
+        const idxCat = findCol(['categoria', 'category', 'grupo']);
         const idxCredito = findCol(['credito', 'entrada', 'receita']);
         const idxDebito = findCol(['debito', 'saida', 'despesa']);
         const idxTipo = findCol(['tipo', 'type', 'natureza']);
@@ -329,22 +364,31 @@ window.ImportadorLancamentos = {
             }
             if (isNaN(rawVal) || rawVal === 0) continue;
 
+            const descricao = (cols[idxDesc] || 'Lançamento Importado').replace(/\s+/g, ' ').trim();
+            if (window.ImportadorLancamentos.isBalanceOrSummaryText(descricao)) continue;
+
             let tipo = rawVal > 0 ? 'receita' : 'despesa';
             if (idxTipo !== -1 && cols[idxTipo]) {
                 const t = window.ImportadorLancamentos.normalizeText(cols[idxTipo]);
                 if (t.includes('receit') || t.includes('cred') || t.includes('entrad')) tipo = 'receita';
                 else if (t.includes('desp') || t.includes('deb') || t.includes('said')) tipo = 'despesa';
+            } else if (rawVal > 0 && idxCredito === -1 && window.ImportadorLancamentos.looksLikeExpense(descricao)) {
+                // Faturas de cartão / extratos sem sinal '-' trazem compras com valor positivo
+                tipo = 'despesa';
             }
 
-            const descricao = (cols[idxDesc] || 'Lançamento Importado').replace(/\s+/g, ' ').trim();
             const valor = Math.abs(rawVal);
+            const rawCat = (idxCat !== -1 && cols[idxCat]) ? cols[idxCat].trim() : '';
+            const categoria = rawCat
+                ? window.ImportadorLancamentos.resolveCategoryName(rawCat, null, availableCategories)
+                : window.ImportadorLancamentos.suggestCategory(descricao, tipo, availableCategories);
 
             transactions.push({
                 data,
                 descricao,
                 valor,
                 tipo,
-                categoria: window.ImportadorLancamentos.suggestCategory(descricao, tipo, availableCategories),
+                categoria,
                 forma: window.ImportadorLancamentos.suggestForma(descricao)
             });
         }
@@ -356,12 +400,6 @@ window.ImportadorLancamentos = {
         const yearMatch = joinedAll.match(/\b(202[0-9])\b/);
         const defaultYear = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
 
-        const ignoreLineTerms = [
-            'saldo anterior', 'saldo do dia', 'saldo final', 'saldo atual', 'saldo em conta',
-            'saldo disponivel', 'total de entradas', 'total de saidas', 'rendimento liquido',
-            'ouvidoria', 'sac ', 'atendimento', 'cnpj', 'agencia', 'conta corrente', 'extrato de'
-        ];
-
         const creditHints = ['pix recebido', 'recebido', 'deposito', 'salario', 'rendimento', 'resgate', 'estorno', 'ted recebida', 'doc recebido', 'entrada', 'credito em conta'];
         const debitHints = ['pix enviado', 'enviado', 'pagamento', 'compra', 'debito', 'saque', 'tarifa', 'iof', 'anuidade', 'fatura', 'transferencia realizada'];
 
@@ -372,8 +410,7 @@ window.ImportadorLancamentos = {
             const line = String(lines[i] || '').replace(/\s+/g, ' ').trim();
             if (!line || line.length < 4) continue;
 
-            const normLine = window.ImportadorLancamentos.normalizeText(line);
-            if (ignoreLineTerms.some(t => normLine.includes(t))) continue;
+            if (window.ImportadorLancamentos.isBalanceOrSummaryText(line)) continue;
 
             // Detecta cabeçalho de seção de data isolada (ex: "24 NOV 2026" ou "24/11/2026")
             const sectionOnlyDate = window.ImportadorLancamentos.parseDateStr(line, defaultYear);
@@ -402,9 +439,8 @@ window.ImportadorLancamentos = {
             const matches = [...restLine.matchAll(valRegex)];
             if (matches.length === 0) continue;
 
-            // Se houver mais de um valor na linha (ex: Valor e Saldo), normalmente o penúltimo é o valor ou o último se só houver 1.
-            // Em extratos brasileiros com coluna de Saldo ao final, o primeiro valor antes do saldo costuma ser o da transação.
-            const chosenMatch = matches.length >= 2 && normLine.includes('saldo') ? matches[0] : matches[matches.length === 2 && !restLine.endsWith(matches[1][0]) ? 0 : (matches.length === 1 ? 0 : 0)];
+            // Quando há 2 valores na mesma linha (Valor da transação + Saldo do dia), o primeiro é o valor da movimentação
+            const chosenMatch = matches[0];
             const rawValStr = chosenMatch[1];
             const cdFlag = (chosenMatch[2] || '').toUpperCase();
 
@@ -417,12 +453,14 @@ window.ImportadorLancamentos = {
                 .replace(/\b(R\$|\d{1,3}(?:\.\d{3})*,\d{2})\b/g, '')
                 .replace(/\s+/g, ' ')
                 .trim();
+            if (window.ImportadorLancamentos.isBalanceOrSummaryText(desc)) continue;
             if (!desc || desc.length < 2) desc = 'Movimentação Bancária';
 
             const normDesc = window.ImportadorLancamentos.normalizeText(desc);
             let tipo = numericVal < 0 ? 'despesa' : 'receita';
             if (cdFlag === 'D') tipo = 'despesa';
             else if (cdFlag === 'C') tipo = 'receita';
+            else if (window.ImportadorLancamentos.looksLikeExpense(desc)) tipo = 'despesa';
             else if (!rawValStr.includes('-') && !rawValStr.includes('+')) {
                 if (creditHints.some(h => normDesc.includes(h))) tipo = 'receita';
                 else if (debitHints.some(h => normDesc.includes(h))) tipo = 'despesa';

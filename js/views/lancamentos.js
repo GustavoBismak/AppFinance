@@ -472,21 +472,83 @@ window.Views.lancamentos = {
                     return;
                 }
 
-                const totalRec = parsed.filter(t => t.tipo === 'receita').reduce((s, t) => s + t.valor, 0);
-                const totalDesp = parsed.filter(t => t.tipo === 'despesa').reduce((s, t) => s + t.valor, 0);
+                // Ordena por categoria (A-Z) e depois por data (mais recente primeiro)
+                parsed.sort((a, b) => {
+                    const catCmp = (a.categoria || 'Outros').localeCompare(b.categoria || 'Outros', 'pt-BR');
+                    if (catCmp !== 0) return catCmp;
+                    return String(b.data || '').localeCompare(String(a.data || ''));
+                });
+
+                const despesasList = parsed.filter(t => t.tipo === 'despesa');
+                const receitasList = parsed.filter(t => t.tipo === 'receita');
+                const totalDesp = despesasList.reduce((s, t) => s + t.valor, 0);
+                const totalRec = receitasList.reduce((s, t) => s + t.valor, 0);
                 const hasDetectedBal = detectedBalance !== null && !isNaN(detectedBalance);
+
+                // Resumo das despesas por categoria
+                const catTotals = {};
+                despesasList.forEach(t => {
+                    const c = t.categoria || 'Outros';
+                    catTotals[c] = (catTotals[c] || 0) + t.valor;
+                });
+                const catSummaryHtml = Object.entries(catTotals)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([cat, val]) => `<span class="import-cat-pill">${cat}: <strong>${App.formatCurrency(val)}</strong></span>`)
+                    .join('');
+
+                let includeReceitas = despesasList.length === 0 && receitasList.length > 0;
+
+                const renderImportRows = () => {
+                    const listEl = document.getElementById('import-items-list');
+                    if (!listEl) return;
+                    const visible = parsed.map((tx, idx) => ({ tx, idx })).filter(item => includeReceitas || item.tx.tipo === 'despesa');
+                    if (visible.length === 0) {
+                        listEl.innerHTML = '<div class="text-muted text-center" style="padding: 20px; font-size: 13px;">Nenhuma despesa encontrada neste extrato. Ative "Incluir Receitas" acima se desejar ver as entradas.</div>';
+                        return;
+                    }
+                    listEl.innerHTML = visible.map(({ tx, idx }) => `
+                        <div class="import-tx-row ${tx.isDuplicate ? 'is-duplicate' : ''}" data-idx="${idx}">
+                            <label class="import-tx-check">
+                                <input type="checkbox" class="import-item-cb" data-idx="${idx}" ${tx.isDuplicate ? '' : 'checked'}>
+                            </label>
+                            <div class="import-tx-fields">
+                                <div class="import-tx-top">
+                                    <input type="text" class="import-desc-input" data-idx="${idx}" value="${tx.descricao.replace(/"/g, '&quot;')}">
+                                    <span class="import-tx-amount ${tx.tipo === 'receita' ? 'text-success' : 'text-danger'}">
+                                        ${tx.tipo === 'receita' ? '+' : '-'} ${App.formatCurrency(tx.valor)}
+                                    </span>
+                                </div>
+                                <div class="import-tx-bottom">
+                                    <span class="import-tx-date">${new Date(tx.data + 'T00:00:00').toLocaleDateString('pt-BR')}</span>
+                                    <select class="import-cat-select" data-idx="${idx}">
+                                        ${catOptionsHtml(tx.categoria)}
+                                    </select>
+                                    ${tx.isDuplicate ? '<span class="import-dup-badge">Possível duplicata</span>' : ''}
+                                </div>
+                            </div>
+                        </div>
+                    `).join('');
+                };
 
                 modalBody.innerHTML = `
                     <div class="import-summary-bar">
                         <div>
-                            <strong>${parsed.length} lançamentos</strong> encontrados
+                            <strong>${despesasList.length} despesas</strong> mapeadas por categoria
                             <div class="import-summary-values">
-                                <span class="text-success">+ ${App.formatCurrency(totalRec)}</span>
-                                <span class="text-danger">- ${App.formatCurrency(totalDesp)}</span>
+                                <span class="text-danger">Saídas: - ${App.formatCurrency(totalDesp)}</span>
+                                ${receitasList.length > 0 ? `<span class="text-muted" style="font-weight: 500;">(${receitasList.length} positivo(s) ignorado(s))</span>` : ''}
                             </div>
                         </div>
                         <button type="button" class="btn-toggle-all-import" id="btn-toggle-all-import">Desmarcar todos</button>
                     </div>
+
+                    ${catSummaryHtml ? `<div class="import-cat-summary mb-2">${catSummaryHtml}</div>` : ''}
+
+                    ${receitasList.length > 0 ? `
+                    <div class="import-mode-bar mb-2">
+                        <button type="button" class="btn-filter-pill ${!includeReceitas ? 'active' : ''}" id="btn-mode-only-desp">Somente Despesas (${despesasList.length})</button>
+                        <button type="button" class="btn-filter-pill ${includeReceitas ? 'active' : ''}" id="btn-mode-all-tx">Incluir Positivos (${parsed.length})</button>
+                    </div>` : ''}
 
                     <div class="import-saldo-box">
                         <div class="import-saldo-header">
@@ -496,34 +558,11 @@ window.Views.lancamentos = {
                         <input type="number" step="0.01" inputmode="decimal" id="import-saldo-atual" class="input-control" value="${hasDetectedBal ? detectedBalance.toFixed(2) : ''}" placeholder="Ex: 1250,00 (opcional)">
                         <label class="import-saldo-check-label">
                             <input type="checkbox" id="import-manter-saldo" checked>
-                            <span>Manter este saldo no Dashboard (não descontar as saídas antigas do extrato)</span>
+                            <span>Manter este saldo no Dashboard (não descontar nem somar valores antigos do extrato)</span>
                         </label>
                     </div>
 
-                    <div class="import-items-list" id="import-items-list">
-                        ${parsed.map((tx, idx) => `
-                            <div class="import-tx-row ${tx.isDuplicate ? 'is-duplicate' : ''}" data-idx="${idx}">
-                                <label class="import-tx-check">
-                                    <input type="checkbox" class="import-item-cb" data-idx="${idx}" ${tx.isDuplicate ? '' : 'checked'}>
-                                </label>
-                                <div class="import-tx-fields">
-                                    <div class="import-tx-top">
-                                        <input type="text" class="import-desc-input" data-idx="${idx}" value="${tx.descricao.replace(/"/g, '&quot;')}">
-                                        <span class="import-tx-amount ${tx.tipo === 'receita' ? 'text-success' : 'text-danger'}">
-                                            ${tx.tipo === 'receita' ? '+' : '-'} ${App.formatCurrency(tx.valor)}
-                                        </span>
-                                    </div>
-                                    <div class="import-tx-bottom">
-                                        <span class="import-tx-date">${new Date(tx.data + 'T00:00:00').toLocaleDateString('pt-BR')}</span>
-                                        <select class="import-cat-select" data-idx="${idx}">
-                                            ${catOptionsHtml(tx.categoria)}
-                                        </select>
-                                        ${tx.isDuplicate ? '<span class="import-dup-badge">Possível duplicata</span>' : ''}
-                                    </div>
-                                </div>
-                            </div>
-                        `).join('')}
-                    </div>
+                    <div class="import-items-list" id="import-items-list"></div>
 
                     <div class="import-footer-actions">
                         <button type="button" class="btn btn-primary btn-block" id="btn-confirm-import-extrato">
@@ -531,6 +570,22 @@ window.Views.lancamentos = {
                         </button>
                     </div>
                 `;
+
+                renderImportRows();
+
+                document.getElementById('btn-mode-only-desp')?.addEventListener('click', () => {
+                    includeReceitas = false;
+                    document.getElementById('btn-mode-only-desp')?.classList.add('active');
+                    document.getElementById('btn-mode-all-tx')?.classList.remove('active');
+                    renderImportRows();
+                });
+
+                document.getElementById('btn-mode-all-tx')?.addEventListener('click', () => {
+                    includeReceitas = true;
+                    document.getElementById('btn-mode-all-tx')?.classList.add('active');
+                    document.getElementById('btn-mode-only-desp')?.classList.remove('active');
+                    renderImportRows();
+                });
 
                 let allChecked = true;
                 document.getElementById('btn-toggle-all-import')?.addEventListener('click', (ev) => {
@@ -568,7 +623,10 @@ window.Views.lancamentos = {
                     btnConfirm.innerHTML = `<i class="ph ph-spinner ph-spin"></i> Importando ${selected.length}...`;
 
                     try {
-                        const { error } = await supabaseClient.from(KEYS.LANCAMENTOS).insert(selected);
+                        const { data: insertedRows, error } = await supabaseClient
+                            .from(KEYS.LANCAMENTOS)
+                            .insert(selected)
+                            .select('created_at');
                         if (error) throw error;
 
                         const manterSaldo = document.getElementById('import-manter-saldo')?.checked;
@@ -576,7 +634,10 @@ window.Views.lancamentos = {
                         if (manterSaldo && saldoInformadoRaw !== '' && !isNaN(parseFloat(saldoInformadoRaw)) && typeof window.saveExtratoSaldoBase === 'function') {
                             const latestDate = selected.map(s => s.data).sort().pop() || '';
                             const mesRef = latestDate ? latestDate.slice(0, 7) : '';
-                            await window.saveExtratoSaldoBase(parseFloat(saldoInformadoRaw), mesRef);
+                            const maxCreatedAt = Array.isArray(insertedRows) && insertedRows.length > 0
+                                ? insertedRows.map(r => r.created_at).filter(Boolean).sort().pop()
+                                : null;
+                            await window.saveExtratoSaldoBase(parseFloat(saldoInformadoRaw), mesRef, maxCreatedAt);
                         }
 
                         Toast.success(`${selected.length} lançamento(s) importado(s) com sucesso!`);
