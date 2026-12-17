@@ -20,7 +20,7 @@ window.Views.lancamentos = {
 
         let filterParts = [];
         if (App.globalFilters.mes) {
-            const mesesNomes = {'01':'Jan','02':'Fev','03':'Mar','04':'Abr','05':'Mai','06':'Jun','07':'Jul','08':'Ago','09':'Set','10':'Out','11':'Nov','12':'Dez'};
+            const mesesNomes = { '01': 'Jan', '02': 'Fev', '03': 'Mar', '04': 'Abr', '05': 'Mai', '06': 'Jun', '07': 'Jul', '08': 'Ago', '09': 'Set', '10': 'Out', '11': 'Nov', '12': 'Dez' };
             filterParts.push(mesesNomes[App.globalFilters.mes] || App.globalFilters.mes);
         }
         if (App.globalFilters.ano) filterParts.push(App.globalFilters.ano);
@@ -117,7 +117,13 @@ window.Views.lancamentos = {
             <div class="card desktop-lancamentos-table">
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;">
                     <h3 style="margin: 0;">Histórico de Lançamentos</h3>
-                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                        <button type="button" class="btn btn-sm btn-danger-soft" id="btn-delete-selected-desktop" style="display: none;">
+                            <i class="ph ph-trash"></i> Apagar selecionadas (<span id="count-selected-desktop">0</span>)
+                        </button>
+                        <button type="button" class="btn btn-sm btn-danger-outline" id="btn-delete-all-desktop" title="Apagar todas as movimentações exibidas">
+                            <i class="ph ph-trash-simple"></i> Apagar todas
+                        </button>
                         <button type="button" class="btn btn-sm btn-outline" onclick="window._exportExtrato('pdf')" title="Exportar em PDF">
                             <i class="ph ph-file-pdf"></i> PDF
                         </button>
@@ -133,6 +139,9 @@ window.Views.lancamentos = {
                     <table>
                         <thead>
                             <tr>
+                                <th style="width: 38px; text-align: center;">
+                                    <input type="checkbox" id="select-all-lancamentos" class="lanc-checkbox" title="Selecionar todas">
+                                </th>
                                 <th>Data</th>
                                 <th>Descrição</th>
                                 <th>Categoria</th>
@@ -167,6 +176,9 @@ window.Views.lancamentos = {
                         <button type="button" class="btn-filter-pill" data-type="despesa" onclick="window._setMobileTxFilter('despesa')">Despesas</button>
                         <button type="button" class="btn-filter-pill" data-type="receita" onclick="window._setMobileTxFilter('receita')">Receitas</button>
                     </div>
+                    <button type="button" class="btn-filter-action-mobile" id="btn-mobile-select-mode" onclick="window._toggleMobileSelectMode()" title="Selecionar para apagar">
+                        <i class="ph ph-check-square"></i>
+                    </button>
                     <button type="button" class="btn-filter-action-mobile" onclick="window._openExportOptionsModal()" title="Exportar Extrato">
                         <i class="ph ph-export"></i>
                     </button>
@@ -175,6 +187,23 @@ window.Views.lancamentos = {
                         <span>${hasFilterActive ? filterLabel : 'Filtro'}</span>
                     </button>
                 </div>
+
+                <div id="mobile-bulk-bar" class="mobile-bulk-bar mb-3" style="display: none;">
+                    <div class="mobile-bulk-top">
+                        <button type="button" class="btn-bulk-ghost" id="btn-mobile-toggle-all">Selecionar todas</button>
+                        <span class="mobile-bulk-count" id="mobile-bulk-count">0 selecionada(s)</span>
+                        <button type="button" class="btn-bulk-ghost" onclick="window._toggleMobileSelectMode(false)">Cancelar</button>
+                    </div>
+                    <div class="mobile-bulk-actions">
+                        <button type="button" class="btn-bulk-delete-sel" id="btn-mobile-delete-selected" disabled>
+                            <i class="ph ph-trash"></i> Apagar selecionadas
+                        </button>
+                        <button type="button" class="btn-bulk-delete-all" id="btn-mobile-delete-all">
+                            <i class="ph ph-trash-simple"></i> Apagar todas
+                        </button>
+                    </div>
+                </div>
+
                 <div id="lancamentos-mobile-list" class="mobile-tx-list">
                     <!-- Renderizado dinamicamente via JS -->
                 </div>
@@ -199,6 +228,113 @@ window.Views.lancamentos = {
         });
 
         let currentMobileType = 'todos';
+        let mobileSelectMode = false;
+        const selectedIds = new Set();
+        let lastFilteredDesktop = [];
+        let lastFilteredMobile = [];
+
+        const deleteBatchLancamentos = async (ids, confirmMsg) => {
+            if (!ids || ids.length === 0) {
+                Toast.warning('Nenhuma movimentação selecionada.');
+                return;
+            }
+            if (!confirm(confirmMsg)) return;
+
+            try {
+                // Restaura limite dos cartões de crédito para despesas vinculadas que serão apagadas
+                const idsSet = new Set(ids.map(String));
+                const cardRefunds = {};
+                lancamentos.forEach(l => {
+                    if (idsSet.has(String(l.id)) && l.forma === 'Cartão de Crédito' && l.cartao_id && l.tipo === 'despesa') {
+                        cardRefunds[l.cartao_id] = (cardRefunds[l.cartao_id] || 0) + (parseFloat(l.valor) || 0);
+                    }
+                });
+                for (const [cartaoId, refundVal] of Object.entries(cardRefunds)) {
+                    const cartao = cartoes.find(c => String(c.id) === String(cartaoId));
+                    if (cartao) {
+                        const novoUtilizado = Math.max(0, (parseFloat(cartao.utilizado) || 0) - refundVal);
+                        await Store.update(KEYS.CARTOES, cartao.id, { utilizado: novoUtilizado });
+                    }
+                }
+
+                // Exclui em lotes de 100 registros no Supabase
+                const chunkSize = 100;
+                for (let i = 0; i < ids.length; i += chunkSize) {
+                    const chunk = ids.slice(i, i + chunkSize);
+                    const { error } = await supabaseClient
+                        .from(KEYS.LANCAMENTOS)
+                        .delete()
+                        .eq('user_id', Auth.user.id)
+                        .in('id', chunk);
+                    if (error) throw error;
+                }
+
+                Toast.success(`${ids.length} movimentação(ões) apagada(s) com sucesso!`);
+                App.loadView('lancamentos');
+            } catch (err) {
+                console.error('Erro ao apagar em lote:', err);
+                Toast.error('Erro ao apagar movimentações: ' + (err.message || 'tente novamente'));
+            }
+        };
+
+        const syncSelectionUI = () => {
+            const count = selectedIds.size;
+
+            // Desktop UI
+            const btnDelSel = document.getElementById('btn-delete-selected-desktop');
+            const countDesk = document.getElementById('count-selected-desktop');
+            const selectAllCb = document.getElementById('select-all-lancamentos');
+            if (countDesk) countDesk.textContent = count;
+            if (btnDelSel) btnDelSel.style.display = count > 0 ? 'inline-flex' : 'none';
+            if (selectAllCb) {
+                const allVisibleSelected = lastFilteredDesktop.length > 0 && lastFilteredDesktop.every(l => selectedIds.has(String(l.id)));
+                selectAllCb.checked = allVisibleSelected;
+                selectAllCb.indeterminate = !allVisibleSelected && lastFilteredDesktop.some(l => selectedIds.has(String(l.id)));
+            }
+
+            // Mobile UI
+            const mobileCountEl = document.getElementById('mobile-bulk-count');
+            const btnMobDelSel = document.getElementById('btn-mobile-delete-selected');
+            const btnMobToggleAll = document.getElementById('btn-mobile-toggle-all');
+            if (mobileCountEl) mobileCountEl.textContent = `${count} selecionada(s)`;
+            if (btnMobDelSel) {
+                btnMobDelSel.disabled = count === 0;
+                btnMobDelSel.innerHTML = count > 0
+                    ? `<i class="ph ph-trash"></i> Apagar (${count})`
+                    : `<i class="ph ph-trash"></i> Apagar selecionadas`;
+            }
+            if (btnMobToggleAll) {
+                const allMobSel = lastFilteredMobile.length > 0 && lastFilteredMobile.every(l => selectedIds.has(String(l.id)));
+                btnMobToggleAll.textContent = allMobSel ? 'Desmarcar todas' : 'Selecionar todas';
+            }
+        };
+
+        window._toggleMobileSelectMode = (forceState) => {
+            mobileSelectMode = typeof forceState === 'boolean' ? forceState : !mobileSelectMode;
+            if (!mobileSelectMode) selectedIds.clear();
+            const bulkBar = document.getElementById('mobile-bulk-bar');
+            const btnMode = document.getElementById('btn-mobile-select-mode');
+            if (bulkBar) bulkBar.style.display = mobileSelectMode ? 'flex' : 'none';
+            if (btnMode) btnMode.classList.toggle('active', mobileSelectMode);
+            renderTable();
+        };
+
+        window._handleMobileTxClick = (id) => {
+            if (!mobileSelectMode) {
+                App.openTxDetailModal(id);
+                return;
+            }
+            const key = String(id);
+            if (selectedIds.has(key)) selectedIds.delete(key);
+            else selectedIds.add(key);
+
+            const rowEl = document.querySelector(`.mobile-tx-item[data-id="${key}"]`);
+            const cbEl = rowEl?.querySelector('.mobile-tx-cb');
+            if (rowEl) rowEl.classList.toggle('is-selected', selectedIds.has(key));
+            if (cbEl) cbEl.checked = selectedIds.has(key);
+            syncSelectionUI();
+        };
+
         window._setMobileTxFilter = (type) => {
             currentMobileType = type;
             document.querySelectorAll('.btn-filter-pill').forEach(btn => {
@@ -209,13 +345,14 @@ window.Views.lancamentos = {
 
         const renderTable = () => {
             const filtered = App.applyFilters(lancamentos, 'data', ['descricao', 'categoria', 'forma']);
+            lastFilteredDesktop = filtered;
             const tbody = document.getElementById('lancamentos-tbody');
             const mobileList = document.getElementById('lancamentos-mobile-list');
 
             if (tbody) {
                 tbody.innerHTML = '';
                 if (filtered.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center" class="text-muted">Nenhum lançamento encontrado para estes filtros.</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="8" style="text-align: center" class="text-muted">Nenhum lançamento encontrado para estes filtros.</td></tr>';
                 } else {
                     filtered.forEach(l => {
                         const dataFormatada = new Date(l.data + 'T00:00:00').toLocaleDateString('pt-BR');
@@ -227,9 +364,14 @@ window.Views.lancamentos = {
                         const openFinanceBadge = (l.is_open_finance || l.bank_transaction_id)
                             ? `<span class="badge" style="background: rgba(10,147,150,0.15); color: var(--primary); font-size: 10px; margin-left: 6px;" title="Importado via Open Finance"><i class="ph ph-bank"></i> Open Finance</span>`
                             : '';
+                        const isChecked = selectedIds.has(String(l.id));
 
                         const tr = document.createElement('tr');
+                        if (isChecked) tr.classList.add('is-selected-row');
                         tr.innerHTML = `
+                            <td style="text-align: center;">
+                                <input type="checkbox" class="lanc-select-cb lanc-checkbox" data-id="${l.id}" ${isChecked ? 'checked' : ''}>
+                            </td>
                             <td>${dataFormatada}</td>
                             <td>${l.descricao} ${openFinanceBadge}</td>
                             <td>${l.categoria}</td>
@@ -250,6 +392,7 @@ window.Views.lancamentos = {
                 } else if (currentMobileType === 'receita') {
                     mobileFiltered = filtered.filter(x => x.tipo === 'receita');
                 }
+                lastFilteredMobile = mobileFiltered;
 
                 if (mobileFiltered.length === 0) {
                     mobileList.innerHTML = `<div class="card text-center" style="padding: 32px 16px; color: var(--text-muted); font-size: 13.5px;"><i class="ph ph-magnifying-glass" style="font-size: 32px; opacity: 0.4; display: block; margin-bottom: 8px;"></i>Nenhum lançamento encontrado para estes filtros.</div>`;
@@ -262,9 +405,14 @@ window.Views.lancamentos = {
                         const colorClass = isTransfer ? 'text-primary' : (isRec ? 'text-success' : 'text-danger');
                         const catStyle = App.getCategoryIcon(l.categoria);
                         const ofBadge = (l.is_open_finance || l.bank_transaction_id) ? `<span class="badge-of-mini"><i class="ph ph-bank"></i></span>` : '';
+                        const isChecked = selectedIds.has(String(l.id));
 
                         return `
-                            <div class="mobile-tx-item" onclick="App.openTxDetailModal('${l.id}')">
+                            <div class="mobile-tx-item ${isChecked && mobileSelectMode ? 'is-selected' : ''}" data-id="${l.id}" onclick="window._handleMobileTxClick('${l.id}')">
+                                ${mobileSelectMode ? `
+                                <div class="mobile-tx-check-wrap">
+                                    <input type="checkbox" class="mobile-tx-cb lanc-checkbox" ${isChecked ? 'checked' : ''} onclick="event.stopPropagation(); window._handleMobileTxClick('${l.id}')">
+                                </div>` : ''}
                                 <div class="tx-item-icon" style="background: ${catStyle.bg}; color: ${catStyle.color};">
                                     <i class="ph ${catStyle.icon}"></i>
                                 </div>
@@ -286,7 +434,23 @@ window.Views.lancamentos = {
                 }
             }
 
-            // Re-bind delete actions
+            // Re-bind checkbox individual na tabela desktop
+            document.querySelectorAll('.lanc-select-cb').forEach(cb => {
+                cb.addEventListener('change', (e) => {
+                    const id = String(e.currentTarget.dataset.id);
+                    const tr = e.currentTarget.closest('tr');
+                    if (e.currentTarget.checked) {
+                        selectedIds.add(id);
+                        tr?.classList.add('is-selected-row');
+                    } else {
+                        selectedIds.delete(id);
+                        tr?.classList.remove('is-selected-row');
+                    }
+                    syncSelectionUI();
+                });
+            });
+
+            // Re-bind delete individual
             document.querySelectorAll('.btn-del').forEach(btn => {
                 btn.addEventListener('click', async (e) => {
                     if (!confirm('Deseja realmente apagar este lançamento?')) return;
@@ -310,7 +474,60 @@ window.Views.lancamentos = {
                     App.loadView('lancamentos'); // Reload from server to reflect delete
                 });
             });
+
+            syncSelectionUI();
         };
+
+        // Checkbox "Selecionar todas" no cabeçalho desktop
+        document.getElementById('select-all-lancamentos')?.addEventListener('change', (e) => {
+            const checked = e.currentTarget.checked;
+            lastFilteredDesktop.forEach(l => {
+                if (checked) selectedIds.add(String(l.id));
+                else selectedIds.delete(String(l.id));
+            });
+            renderTable();
+        });
+
+        // Botões de exclusão em lote Desktop
+        document.getElementById('btn-delete-selected-desktop')?.addEventListener('click', () => {
+            const ids = [...selectedIds];
+            deleteBatchLancamentos(ids, `Deseja apagar as ${ids.length} movimentação(ões) selecionada(s)? Esta ação não pode ser desfeita.`);
+        });
+
+        document.getElementById('btn-delete-all-desktop')?.addEventListener('click', () => {
+            const ids = lastFilteredDesktop.map(l => l.id);
+            if (ids.length === 0) {
+                Toast.info('Não há movimentações exibidas para apagar.');
+                return;
+            }
+            const scopeText = hasFilterActive ? `todas as ${ids.length} movimentações do filtro atual (${filterLabel})` : `TODAS as ${ids.length} movimentações`;
+            deleteBatchLancamentos(ids, `Tem certeza que deseja apagar ${scopeText}? Esta ação não pode ser desfeita.`);
+        });
+
+        // Botões de exclusão em lote Mobile
+        document.getElementById('btn-mobile-toggle-all')?.addEventListener('click', () => {
+            const allSelected = lastFilteredMobile.length > 0 && lastFilteredMobile.every(l => selectedIds.has(String(l.id)));
+            lastFilteredMobile.forEach(l => {
+                if (allSelected) selectedIds.delete(String(l.id));
+                else selectedIds.add(String(l.id));
+            });
+            renderTable();
+        });
+
+        document.getElementById('btn-mobile-delete-selected')?.addEventListener('click', () => {
+            const ids = [...selectedIds];
+            deleteBatchLancamentos(ids, `Deseja apagar as ${ids.length} movimentação(ões) selecionada(s)? Esta ação não pode ser desfeita.`);
+        });
+
+        document.getElementById('btn-mobile-delete-all')?.addEventListener('click', () => {
+            const ids = lastFilteredMobile.map(l => l.id);
+            if (ids.length === 0) {
+                Toast.info('Não há movimentações exibidas para apagar.');
+                return;
+            }
+            const scopeText = hasFilterActive ? `todas as ${ids.length} movimentações do filtro atual (${filterLabel})` : `TODAS as ${ids.length} movimentações`;
+            deleteBatchLancamentos(ids, `Tem certeza que deseja apagar ${scopeText}? Esta ação não pode ser desfeita.`);
+        });
 
         // Attach filter logic
         App.bindFilters(renderTable);

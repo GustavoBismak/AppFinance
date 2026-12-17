@@ -1,5 +1,5 @@
 // FinApp - Service Worker PWA
-const CACHE_NAME = 'finapp-pwa-v7.6';
+const CACHE_NAME = 'finapp-pwa-v7.7';
 const ASSETS_TO_CACHE = [
     '/',
     '/index.html',
