@@ -391,6 +391,22 @@ const App = {
         admin: 'Administração SaaS'
     },
 
+    subtitulos: {
+        dashboard: 'Acompanhe os principais indicadores das suas finanças, movimentações e orçamento em um só lugar.',
+        intelligence: 'Converse com o assistente financeiro e analise seus gastos e simulações em tempo real.',
+        lancamentos: 'Registre, importe extratos ou leia notas fiscais e gerencie todo o seu histórico financeiro.',
+        conexoes: 'Gerencie seus bancos e cartões sincronizados.',
+        contas: 'Controle boletos, vencimentos e contas fixas mensais sem perder nenhum prazo.',
+        cartoes: 'Acompanhe limites, faturas em aberto e compras parceladas nos seus cartões.',
+        veiculo: 'Registre abastecimentos, manutenções e despesas do seu veículo.',
+        investimentos: 'Monitore seus aportes, rentabilidade e evolução patrimonial.',
+        metas: 'Acompanhe seus objetivos financeiros e prazos planejados.',
+        relatorios: 'Visualize comparativos mensais, categorias e métricas detalhadas.',
+        conta: 'Gerencie sua foto, dados pessoais, assinatura e segurança da conta.',
+        configuracoes: 'Personalize categorias, preferências de exibição e tema do aplicativo.',
+        admin: 'Painel administrativo de usuários e assinaturas do SaaS.'
+    },
+
     init: async () => {
         App.bindNavigation();
         await App.loadView(App.currentView);
@@ -442,6 +458,27 @@ const App = {
         document.getElementById('btn-bottom-menu')?.addEventListener('click', () => {
             App.toggleMobileMenu();
         });
+
+        // Recolher/Expandir sidebar no desktop
+        const appContainer = document.getElementById('app-container');
+        const btnCollapse = document.getElementById('btn-toggle-sidebar-collapse');
+        try {
+            if (localStorage.getItem('finapp_sidebar_collapsed') === 'true' && appContainer) {
+                appContainer.classList.add('sidebar-collapsed');
+            }
+        } catch (_) {}
+
+        btnCollapse?.addEventListener('click', () => {
+            if (!appContainer) return;
+            const collapsed = appContainer.classList.toggle('sidebar-collapsed');
+            try { localStorage.setItem('finapp_sidebar_collapsed', String(collapsed)); } catch (_) {}
+        });
+
+        // Adiciona tooltip title para quando o menu estiver recolhido
+        document.querySelectorAll('.sidebar-nav .nav-item').forEach(btn => {
+            const label = btn.textContent.replace(/\s+/g, ' ').trim();
+            if (!btn.title && label) btn.title = label;
+        });
     },
 
     loadView: async (viewName) => {
@@ -479,8 +516,10 @@ const App = {
             b.classList.toggle('active', b.dataset.view === viewName);
         });
 
-        // Atualiza título da página
+        // Atualiza título e subtítulo da página
         if (title) title.textContent = App.titulos[viewName] || viewName;
+        const subtitle = document.getElementById('page-subtitle');
+        if (subtitle) subtitle.textContent = App.subtitulos[viewName] || '';
         App.closeMobileMenu();
 
         // Rola conteúdo para o topo e atualiza classe da view ativa

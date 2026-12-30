@@ -1,9 +1,10 @@
 window.Views.dashboard = {
     render: async (container) => {
-        const [todosLancamentos, bankAccounts, bankConnections] = await Promise.all([
+        const [todosLancamentos, bankAccounts, bankConnections, todasContas] = await Promise.all([
             Store.get(KEYS.LANCAMENTOS) || [],
             Store.get(KEYS.BANK_ACCOUNTS) || [],
-            Store.get(KEYS.BANK_CONNECTIONS) || []
+            Store.get(KEYS.BANK_CONNECTIONS) || [],
+            Store.get(KEYS.CONTAS) || []
         ]);
 
         // Helper para distinguir conta corrente/poupança de cartão de crédito
@@ -88,6 +89,8 @@ window.Views.dashboard = {
 
             const saldoConsolidado = temBancosConectados ? totalBancario : saldoCalculado;
             const economia = receitas > 0 ? (((receitas - despesas) / receitas) * 100).toFixed(1) : 0;
+            const contasPendentes = (todasContas || []).filter(c => !c.pago);
+            const totalContasPendentes = contasPendentes.reduce((acc, c) => acc + (parseFloat(c.valor) || 0), 0);
 
             window._resetExtratoSaldoBase = async () => {
                 if (typeof window.clearExtratoSaldoBase === 'function') {
@@ -218,23 +221,48 @@ window.Views.dashboard = {
                 </div>
             ` : '';
 
-            // Agrupar por mês para o gráfico de evolução
-            const mesesMap = {};
-            lancamentos.forEach(l => {
-                if (!l.data) return;
-                const mes = l.data.substring(0, 7); // "YYYY-MM"
-                if (!mesesMap[mes]) mesesMap[mes] = { receita: 0, despesa: 0 };
-                if (l.tipo === 'receita') mesesMap[mes].receita += parseFloat(l.valor) || 0;
-                if (l.tipo === 'despesa') mesesMap[mes].despesa += parseFloat(l.valor) || 0;
-            });
+            // Agrupar por dia (quando filtrado por mês único) ou por mês para o gráfico de área suave
+            const uniqueMonths = new Set(lancamentos.filter(l => l.data).map(l => l.data.substring(0, 7)));
+            const isSingleMonthView = Boolean(App.globalFilters.mes) || uniqueMonths.size <= 1;
 
-            const meses    = Object.keys(mesesMap).sort();
-            const labelsEv = meses.map(m => {
-                const [ano, mes] = m.split('-');
-                return new Date(ano, parseInt(mes) - 1).toLocaleString('pt-BR', { month: 'short', year: '2-digit' });
-            });
-            const dataReceitas = meses.map(m => mesesMap[m].receita);
-            const dataDespesas = meses.map(m => mesesMap[m].despesa);
+            let labelsEv = [];
+            let dataReceitas = [];
+            let dataDespesas = [];
+
+            if (isSingleMonthView && lancamentos.length > 0) {
+                const diasMap = {};
+                lancamentos.forEach(l => {
+                    if (!l.data || l.categoria === 'Transferência Interna') return;
+                    if (!diasMap[l.data]) diasMap[l.data] = { receita: 0, despesa: 0 };
+                    const val = parseFloat(l.valor) || 0;
+                    if (l.tipo === 'receita') diasMap[l.data].receita += val;
+                    if (l.tipo === 'despesa') diasMap[l.data].despesa += val;
+                });
+                const dias = Object.keys(diasMap).sort();
+                labelsEv = dias.map(d => {
+                    const [, m, day] = d.split('-');
+                    return `${day}/${m}`;
+                });
+                dataReceitas = dias.map(d => diasMap[d].receita);
+                dataDespesas = dias.map(d => diasMap[d].despesa);
+            } else {
+                const mesesMap = {};
+                lancamentos.forEach(l => {
+                    if (!l.data || l.categoria === 'Transferência Interna') return;
+                    const mes = l.data.substring(0, 7); // "YYYY-MM"
+                    if (!mesesMap[mes]) mesesMap[mes] = { receita: 0, despesa: 0 };
+                    const val = parseFloat(l.valor) || 0;
+                    if (l.tipo === 'receita') mesesMap[mes].receita += val;
+                    if (l.tipo === 'despesa') mesesMap[mes].despesa += val;
+                });
+                const meses = Object.keys(mesesMap).sort();
+                labelsEv = meses.map(m => {
+                    const [ano, mes] = m.split('-');
+                    return new Date(ano, parseInt(mes) - 1).toLocaleString('pt-BR', { month: 'short', year: '2-digit' });
+                });
+                dataReceitas = meses.map(m => mesesMap[m].receita);
+                dataDespesas = meses.map(m => mesesMap[m].despesa);
+            }
 
             // Agrupar despesas por categoria para o gráfico de pizza
             const catMap = {};
@@ -338,160 +366,205 @@ window.Views.dashboard = {
                 }).join('');
 
             content.innerHTML = `
-                <!-- Versão Desktop (Preservada integralmente) -->
+                <!-- Versão Desktop (Layout Estruturado em Blocos Limpos) -->
                 <div class="desktop-dashboard">
-                    <div class="grid grid-4 mb-4">
-                        <div class="card">
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="text-muted" style="font-size: 13px;">${temBancosConectados ? 'Saldo Bancário Consolidado' : 'Saldo Atual'}</span>
-                                <i class="ph ${temBancosConectados ? 'ph-vault' : 'ph-wallet'} text-primary" style="font-size: 24px"></i>
+                    <!-- Linha 1: 6 KPIs horizontais compactos -->
+                    <div class="desktop-kpi-row mb-4">
+                        <div class="card desktop-kpi-card">
+                            <div class="kpi-top">
+                                <span class="kpi-label">${temBancosConectados ? 'Saldo consolidado' : 'Saldo atual'}</span>
+                                <i class="ph ph-currency-dollar kpi-icon"></i>
                             </div>
-                            <h2 class="${saldoConsolidado >= 0 ? 'text-success' : 'text-danger'}" style="font-size: 28px">${App.formatCurrency(saldoConsolidado)}</h2>
-                            ${usaSaldoExtrato ? `
-                                <span class="text-muted" style="font-size: 11.5px; margin-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-                                    <span><i class="ph ph-file-text text-primary"></i> Baseado no extrato importado</span>
-                                    <button type="button" onclick="window._resetExtratoSaldoBase()" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 11px; text-decoration: underline;" title="Voltar ao cálculo automático">Recalcular</button>
-                                </span>
-                            ` : ''}
-                            ${temBancosConectados ? `
-                                <span class="text-muted" style="font-size: 12px; margin-top: 4px; display: flex; align-items: center; gap: 4px;">
-                                    <i class="ph ph-bank text-primary"></i> ${contasCorrentesConectadas.length} ${contasCorrentesConectadas.length === 1 ? 'conta em banco' : 'contas em bancos'}
-                                </span>
-                                ${totalFaturasCartoes > 0 ? `
-                                    <span style="font-size: 11px; color: #e9c46a; margin-top: 2px; display: flex; align-items: center; gap: 4px;" title="Total em aberto nos cartões de crédito Open Finance">
-                                        <i class="ph ph-credit-card"></i> Faturas: ${App.formatCurrency(totalFaturasCartoes)}
-                                    </span>
-                                ` : ''}
-                            ` : ''}
-                        </div>
-
-                        <div class="card">
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="text-muted" style="font-size: 13px;">Total de Receitas</span>
-                                <i class="ph ph-arrow-circle-up text-success" style="font-size: 24px"></i>
-                            </div>
-                            <h2 style="font-size: 28px">${App.formatCurrency(receitas)}</h2>
-                            <span class="text-muted" style="font-size: 12px; margin-top: 4px; display: block;">
-                                ${qtdLancamentosOF > 0 ? 'Bancos conectados + manuais' : 'Entradas no período'}
+                            <h2 class="kpi-value ${saldoConsolidado >= 0 ? 'text-success' : 'text-danger'}">${App.formatCurrency(saldoConsolidado)}</h2>
+                            <span class="kpi-sub">
+                                ${usaSaldoExtrato
+                                    ? `<span class="kpi-sub-inline">Extrato importado · <button type="button" class="kpi-reset-btn" onclick="window._resetExtratoSaldoBase()">Recalcular</button></span>`
+                                    : (temBancosConectados ? `${contasCorrentesConectadas.length} conta(s) conectada(s)` : 'Disponível no período')
+                                }
                             </span>
                         </div>
 
-                        <div class="card">
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="text-muted" style="font-size: 13px;">Total de Despesas</span>
-                                <i class="ph ph-arrow-circle-down text-danger" style="font-size: 24px"></i>
+                        <div class="card desktop-kpi-card">
+                            <div class="kpi-top">
+                                <span class="kpi-label">Receitas</span>
+                                <i class="ph ph-trend-up kpi-icon"></i>
                             </div>
-                            <h2 style="font-size: 28px">${App.formatCurrency(despesas)}</h2>
-                            <span class="text-muted" style="font-size: 12px; margin-top: 4px; display: block;">
-                                ${qtdLancamentosOF > 0 ? 'Bancos conectados + manuais' : 'Saídas no período'}
-                            </span>
+                            <h2 class="kpi-value">${App.formatCurrency(receitas)}</h2>
+                            <span class="kpi-sub">Entradas no período</span>
                         </div>
 
-                        <div class="card">
-                            <div class="flex justify-between items-center mb-2">
-                                <span class="text-muted" style="font-size: 13px;">Taxa de Economia</span>
-                                <i class="ph ph-chart-line-up text-primary" style="font-size: 24px"></i>
+                        <div class="card desktop-kpi-card">
+                            <div class="kpi-top">
+                                <span class="kpi-label">Despesas</span>
+                                <i class="ph ph-trend-down kpi-icon"></i>
                             </div>
-                            <h2 style="font-size: 28px">${economia}%</h2>
-                            <span class="text-muted" style="font-size: 12px; margin-top: 4px; display: block;">
-                                ${receitas >= despesas ? 'Economia positiva' : 'Despesas superam receitas'}
-                            </span>
+                            <h2 class="kpi-value">${App.formatCurrency(despesas)}</h2>
+                            <span class="kpi-sub">Saídas no período</span>
+                        </div>
+
+                        <div class="card desktop-kpi-card">
+                            <div class="kpi-top">
+                                <span class="kpi-label">Movimentações</span>
+                                <i class="ph ph-list-bullets kpi-icon"></i>
+                            </div>
+                            <h2 class="kpi-value">${lancamentos.length}</h2>
+                            <span class="kpi-sub">Registros filtrados</span>
+                        </div>
+
+                        <div class="card desktop-kpi-card">
+                            <div class="kpi-top">
+                                <span class="kpi-label">Contas a pagar</span>
+                                <i class="ph ph-warning kpi-icon"></i>
+                            </div>
+                            <h2 class="kpi-value">${contasPendentes.length}</h2>
+                            <span class="kpi-sub">${App.formatCurrency(totalContasPendentes)} em aberto</span>
+                        </div>
+
+                        <div class="card desktop-kpi-card">
+                            <div class="kpi-top">
+                                <span class="kpi-label">Economia</span>
+                                <i class="ph ph-receipt kpi-icon"></i>
+                            </div>
+                            <h2 class="kpi-value">${economia}%</h2>
+                            <span class="kpi-sub">${receitas >= despesas ? 'Saldo positivo' : 'Despesa acima da receita'}</span>
                         </div>
                     </div>
 
                     ${bancosBreakdown}
 
-                    ${renderSpendingLimitsSection(false)}
-
-                    <div class="grid grid-2">
-                        <div class="card">
-                            <h3 class="mb-4">Evolução Mensal</h3>
+                    <!-- Linha 2: Gráfico de Área Grande (Esquerda) + Rosca de Categorias (Direita) -->
+                    <div class="desktop-charts-row mb-4">
+                        <div class="card desktop-panel-card">
+                            <div class="panel-head mb-3">
+                                <div>
+                                    <h3>Evolução por período</h3>
+                                    <p class="text-muted">Desempenho financeiro no período selecionado</p>
+                                </div>
+                            </div>
                             ${semDados
-                                ? `<div style="text-align:center; padding: 40px 0; color: var(--text-muted)">
-                                       <i class="ph ph-chart-bar" style="font-size: 48px; opacity: 0.3"></i>
-                                       <p style="margin-top: 12px">Nenhum lançamento encontrado para os filtros atuais.</p>
+                                ? `<div style="text-align:center; padding: 64px 0; color: var(--text-muted)">
+                                       <i class="ph ph-chart-line" style="font-size: 44px; opacity: 0.3"></i>
+                                       <p style="margin-top: 10px; font-size: 13px;">Nenhum lançamento encontrado para os filtros atuais.</p>
                                    </div>`
-                                : `<canvas id="chartEvolucao"></canvas>`
+                                : `<div class="desktop-chart-area-wrap"><canvas id="chartEvolucao"></canvas></div>`
                             }
                         </div>
-                        <div class="card">
-                            <h3 class="mb-4">Despesas por Categoria</h3>
+
+                        <div class="card desktop-panel-card">
+                            <div class="panel-head mb-3">
+                                <div>
+                                    <h3>Despesas por categoria</h3>
+                                    <p class="text-muted">Distribuição dos gastos</p>
+                                </div>
+                            </div>
                             ${catLabels.length === 0
-                                ? `<div style="text-align:center; padding: 40px 0; color: var(--text-muted)">
-                                       <i class="ph ph-chart-pie" style="font-size: 48px; opacity: 0.3"></i>
-                                       <p style="margin-top: 12px">Nenhuma despesa encontrada para os filtros atuais.</p>
+                                ? `<div style="text-align:center; padding: 64px 0; color: var(--text-muted)">
+                                       <i class="ph ph-chart-pie" style="font-size: 44px; opacity: 0.3"></i>
+                                       <p style="margin-top: 10px; font-size: 13px;">Nenhuma despesa encontrada para os filtros atuais.</p>
                                    </div>`
-                                : `<canvas id="chartDespesas"></canvas>`
+                                : `<div class="desktop-chart-donut-wrap"><canvas id="chartDespesas"></canvas></div>`
                             }
                         </div>
                     </div>
 
-                    <!-- Tabela de Movimentações na Dashboard Principal -->
-                    <div class="card mt-4">
-                        <div class="flex justify-between items-center mb-4 flex-wrap" style="gap: 12px;">
-                            <div>
-                                <h3 style="font-size: 18px; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 8px;">
-                                    <i class="ph ph-receipt text-primary"></i> Movimentações Recentes & Valores
-                                </h3>
-                                <p class="text-muted" style="font-size: 13px; margin: 2px 0 0 0;">
-                                    Extrato consolidado de receitas, despesas e lançamentos do Open Finance
-                                </p>
+                    <!-- Linha 3: Últimas Movimentações (Esquerda) + Marcador de Gastos / Contas (Direita) -->
+                    <div class="desktop-bottom-row">
+                        <div class="card desktop-panel-card">
+                            <div class="panel-head mb-3">
+                                <div>
+                                    <h3>Últimas movimentações</h3>
+                                    <p class="text-muted">Movimentações mais recentes do período</p>
+                                </div>
+                                <button type="button" class="btn-pill-action" onclick="App.loadView('lancamentos')">Ver todas</button>
                             </div>
-                            <div class="flex items-center gap-2">
-                                <span class="badge" style="background: rgba(10,147,150,0.15); color: var(--primary);">
-                                    ${lancamentos.length} movimentações no período
-                                </span>
-                                <button class="btn btn-sm btn-outline" onclick="App.loadView('lancamentos')" style="font-size: 12px; display: flex; align-items: center; gap: 6px;">
-                                    <span>Ver Todos</span> <i class="ph ph-arrow-right"></i>
-                                </button>
+
+                            <div class="table-container desktop-clean-table">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Descrição</th>
+                                            <th>Categoria</th>
+                                            <th>Data</th>
+                                            <th style="text-align: right;">Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${(() => {
+                                            if (lancamentos.length === 0) {
+                                                return `<tr><td colspan="4" style="text-align: center; padding: 32px 0;" class="text-muted">Nenhuma movimentação encontrada para os filtros atuais.</td></tr>`;
+                                            }
+                                            const ordenados = [...lancamentos].sort((a, b) => new Date(b.data + 'T00:00:00') - new Date(a.data + 'T00:00:00')).slice(0, 8);
+                                            return ordenados.map(l => {
+                                                const dataFormatada = new Date(l.data + 'T00:00:00').toLocaleDateString('pt-BR');
+                                                const isCredit = l.tipo === 'receita';
+                                                const isTransfer = l.categoria === 'Transferência Interna';
+                                                const colorClass = isTransfer ? 'text-primary' : (isCredit ? 'text-success' : 'text-danger');
+                                                const sign = isTransfer ? '' : (isCredit ? '+' : '-');
+                                                return `
+                                                    <tr>
+                                                        <td>
+                                                            <strong>${l.descricao}</strong>
+                                                            <span class="text-muted" style="font-size: 11.5px; display: block;">${l.forma || 'Pix'}${l.cartao_nome ? ` · ${l.cartao_nome}` : ''}</span>
+                                                        </td>
+                                                        <td><span class="badge" style="background: rgba(255,255,255,0.05); color: var(--text-main);">${l.categoria || 'Geral'}</span></td>
+                                                        <td style="white-space: nowrap;">${dataFormatada}</td>
+                                                        <td style="text-align: right;" class="${colorClass}"><strong>${sign} ${App.formatCurrency(l.valor)}</strong></td>
+                                                    </tr>
+                                                `;
+                                            }).join('');
+                                        })()}
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
 
-                        <div class="table-container">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>Data</th>
-                                        <th>Descrição</th>
-                                        <th>Categoria</th>
-                                        <th>Forma de Pagamento</th>
-                                        <th>Tipo</th>
-                                        <th style="text-align: right;">Valor</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${(() => {
-                                        if (lancamentos.length === 0) {
-                                            return `<tr><td colspan="6" style="text-align: center; padding: 32px 0;" class="text-muted">Nenhuma movimentação encontrada para os filtros atuais.</td></tr>`;
-                                        }
-                                        const ordenados = [...lancamentos].sort((a, b) => new Date(b.data + 'T00:00:00') - new Date(a.data + 'T00:00:00')).slice(0, 25);
-                                        return ordenados.map(l => {
-                                            const dataFormatada = new Date(l.data + 'T00:00:00').toLocaleDateString('pt-BR');
-                                            const isCredit = l.tipo === 'receita';
-                                            const isTransfer = l.categoria === 'Transferência Interna';
-                                            const badgeClass = isTransfer ? 'badge' : (isCredit ? 'badge-success' : 'badge-danger');
-                                            const colorClass = isTransfer ? 'text-primary' : (isCredit ? 'text-success' : 'text-danger');
-                                            const tipoLabel = isTransfer ? 'Transferência' : (isCredit ? 'Receita' : 'Despesa');
-                                            const styleBadge = isTransfer ? 'style="background: rgba(10,147,150,0.2); color: var(--primary);"' : '';
-                                            const ofBadge = (l.is_open_finance || l.bank_transaction_id) 
-                                                ? `<span class="badge" style="background: rgba(10,147,150,0.15); color: var(--primary); font-size: 10px; margin-left: 6px;" title="Importado via Open Finance"><i class="ph ph-bank"></i> Open Finance</span>` 
-                                                : '';
-                                            const cartaoNome = l.cartao_nome ? ` (${l.cartao_nome})` : '';
+                        <div class="card desktop-panel-card spending-limits-card">
+                            <div class="panel-head mb-3">
+                                <div>
+                                    <h3>Marcador de gastos</h3>
+                                    <p class="text-muted">Limites e orçamento do mês</p>
+                                </div>
+                                <button type="button" class="btn-pill-action" onclick="window.SpendingLimits.openModal()">
+                                    ${hasAnyLimit ? 'Configurar' : 'Definir limite'}
+                                </button>
+                            </div>
 
-                                            return `
-                                                <tr>
-                                                    <td style="white-space: nowrap;">${dataFormatada}</td>
-                                                    <td><strong>${l.descricao}</strong> ${ofBadge}</td>
-                                                    <td><span class="badge" style="background: rgba(255,255,255,0.05); color: var(--text-main);">${l.categoria || 'Geral'}</span></td>
-                                                    <td>${l.forma || 'Outro'}${cartaoNome}</td>
-                                                    <td><span class="badge ${badgeClass}" ${styleBadge}>${tipoLabel}</span></td>
-                                                    <td style="text-align: right;" class="${colorClass}"><strong>${App.formatCurrency(l.valor)}</strong></td>
-                                                </tr>
-                                            `;
-                                        }).join('');
-                                    })()}
-                                </tbody>
-                            </table>
+                            ${(() => {
+                                if (!hasAnyLimit && contasPendentes.length === 0) {
+                                    return `
+                                        <div class="text-center text-muted" style="padding: 28px 12px;">
+                                            <i class="ph ph-gauge" style="font-size: 36px; opacity: 0.35; display: block; margin-bottom: 8px;"></i>
+                                            <p style="font-size: 13px; margin: 0 0 12px 0;">Defina um limite mensal geral ou específico (ex: R$ 200 para iFood).</p>
+                                            <button type="button" class="btn btn-primary btn-sm" onclick="window.SpendingLimits.openModal()">
+                                                <i class="ph ph-plus"></i> Criar Marcador
+                                            </button>
+                                        </div>
+                                    `;
+                                }
+                                let itemsHtml = '<div class="desktop-side-stack">';
+                                if (limitsProgress.geral) {
+                                    itemsHtml += buildLimitBarHtml('Limite Geral do Mês', 'ph-wallet', limitsProgress.geral, false);
+                                }
+                                if (limitsProgress.especificos && limitsProgress.especificos.length > 0) {
+                                    itemsHtml += limitsProgress.especificos.map(item => buildLimitBarHtml(item.nome, 'ph-tag', item, false)).join('');
+                                }
+                                if (contasPendentes.length > 0) {
+                                    itemsHtml += contasPendentes.slice(0, hasAnyLimit ? 2 : 5).map(c => {
+                                        const venc = c.vencimento ? new Date(c.vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '-';
+                                        return `
+                                            <div class="side-bill-row" onclick="App.loadView('contas')">
+                                                <div>
+                                                    <strong>${c.nome}</strong>
+                                                    <span>Vence em ${venc}</span>
+                                                </div>
+                                                <span class="side-bill-badge">${App.formatCurrency(c.valor)}</span>
+                                            </div>
+                                        `;
+                                    }).join('');
+                                }
+                                itemsHtml += '</div>';
+                                return itemsHtml;
+                            })()}
                         </div>
                     </div>
                 </div>
@@ -644,28 +717,65 @@ window.Views.dashboard = {
                 const chartTickColor = isLight ? '#5a6473' : '#adb5bd';
 
                 if (!semDados && document.getElementById('chartEvolucao')) {
-                    new Chart(document.getElementById('chartEvolucao'), {
-                        type: 'bar',
+                    const ctxEv = document.getElementById('chartEvolucao').getContext('2d');
+                    const gradRec = ctxEv.createLinearGradient(0, 0, 0, 260);
+                    gradRec.addColorStop(0, 'rgba(10, 147, 150, 0.42)');
+                    gradRec.addColorStop(1, 'rgba(10, 147, 150, 0.02)');
+
+                    const gradDesp = ctxEv.createLinearGradient(0, 0, 0, 260);
+                    gradDesp.addColorStop(0, 'rgba(230, 57, 70, 0.30)');
+                    gradDesp.addColorStop(1, 'rgba(230, 57, 70, 0.01)');
+
+                    new Chart(ctxEv, {
+                        type: 'line',
                         data: {
                             labels: labelsEv,
                             datasets: [
-                                { label: 'Receitas', data: dataReceitas, backgroundColor: '#2a9d8f', borderRadius: 4 },
-                                { label: 'Despesas', data: dataDespesas, backgroundColor: '#e63946', borderRadius: 4 }
+                                {
+                                    label: 'Despesas',
+                                    data: dataDespesas,
+                                    borderColor: '#e63946',
+                                    backgroundColor: gradDesp,
+                                    fill: true,
+                                    tension: 0.42,
+                                    borderWidth: 2.5,
+                                    pointRadius: 3,
+                                    pointHoverRadius: 5
+                                },
+                                {
+                                    label: 'Receitas',
+                                    data: dataReceitas,
+                                    borderColor: '#0a9396',
+                                    backgroundColor: gradRec,
+                                    fill: true,
+                                    tension: 0.42,
+                                    borderWidth: 2.5,
+                                    pointRadius: 3,
+                                    pointHoverRadius: 5
+                                }
                             ]
                         },
                         options: {
                             responsive: true,
+                            maintainAspectRatio: false,
+                            interaction: { mode: 'index', intersect: false },
                             scales: {
-                                y: { grid: { color: chartGridColor }, ticks: { color: chartTickColor } },
+                                y: { beginAtZero: true, grid: { color: chartGridColor }, ticks: { color: chartTickColor } },
                                 x: { grid: { color: chartGridColor }, ticks: { color: chartTickColor } }
                             },
-                            plugins: { legend: { labels: { color: chartTextColor } } },
-                            animation: { duration: 300 } // Animação mais rápida ao filtrar
+                            plugins: {
+                                legend: {
+                                    position: 'top',
+                                    labels: { color: chartTextColor, boxWidth: 14, usePointStyle: false }
+                                }
+                            },
+                            animation: { duration: 300 }
                         }
                     });
                 }
 
                 if (catLabels.length > 0 && document.getElementById('chartDespesas')) {
+                    const donutBorder = isLight ? '#ffffff' : '#1a1d24';
                     new Chart(document.getElementById('chartDespesas'), {
                         type: 'doughnut',
                         data: {
@@ -673,12 +783,25 @@ window.Views.dashboard = {
                             datasets: [{
                                 data: catData,
                                 backgroundColor: catColors.slice(0, catLabels.length),
-                                borderWidth: 0
+                                borderWidth: 2,
+                                borderColor: donutBorder
                             }]
                         },
                         options: {
                             responsive: true,
-                            plugins: { legend: { position: 'right', labels: { color: chartTextColor } } },
+                            maintainAspectRatio: false,
+                            cutout: '62%',
+                            plugins: {
+                                legend: {
+                                    position: 'top',
+                                    labels: {
+                                        color: chartTextColor,
+                                        boxWidth: 12,
+                                        padding: 10,
+                                        font: { size: 11 }
+                                    }
+                                }
+                            },
                             animation: { duration: 300 }
                         }
                     });

@@ -5700,4 +5700,366 @@ body.light-mode .mobile-bulk-bar {
     background: rgba(10, 147, 150, 0.1) !important;
 }
 
+/* ==========================================================================
+   DESKTOP DASHBOARD LAYOUT — ESTILO LIMPO DE PAINEL SAAS (CORES FINAPP)
+   ========================================================================== */
+.header-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.header-subtitle {
+    display: none;
+}
+
+.btn-sidebar-collapse {
+    display: none;
+}
+
+@media (min-width: 769px) {
+    .sidebar {
+        width: 234px;
+        transition: width 0.22s ease, padding 0.22s ease;
+    }
+
+    .btn-sidebar-collapse {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+        cursor: pointer;
+        font-size: 14px;
+        flex-shrink: 0;
+        transition: var(--transition);
+    }
+
+    .btn-sidebar-collapse:hover {
+        color: var(--text-main);
+        background: rgba(10, 147, 150, 0.16);
+        border-color: rgba(10, 147, 150, 0.35);
+    }
+
+    body.light-mode .btn-sidebar-collapse {
+        background: rgba(0, 0, 0, 0.04);
+        border-color: rgba(0, 0, 0, 0.1);
+    }
+
+    .app-container.sidebar-collapsed .sidebar {
+        width: 76px;
+        padding: 20px 10px;
+    }
+
+    .app-container.sidebar-collapsed .sidebar-brand h2,
+    .app-container.sidebar-collapsed .nav-item span,
+    .app-container.sidebar-collapsed .sidebar-footer-btn span {
+        display: none;
+    }
+
+    .app-container.sidebar-collapsed .nav-item {
+        justify-content: center;
+        font-size: 0;
+        padding: 13px 0;
+        gap: 0;
+    }
+
+    .app-container.sidebar-collapsed .nav-item i {
+        font-size: 20px;
+    }
+
+    .app-container.sidebar-collapsed .sidebar-footer-btn {
+        justify-content: center;
+        font-size: 0;
+        padding: 12px 0;
+    }
+
+    .app-container.sidebar-collapsed .sidebar-footer-btn i {
+        font-size: 20px;
+    }
+
+    .app-container.sidebar-collapsed .btn-sidebar-collapse i {
+        transform: rotate(180deg);
+    }
+
+    /* Top Header Card suspenso no Desktop igual à referência */
+    .top-header {
+        height: auto;
+        min-height: 76px;
+        margin: 16px 24px 0 24px;
+        padding: 14px 22px;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+    }
+
+    body.light-mode .top-header {
+        box-shadow: 0 2px 14px rgba(0, 0, 0, 0.05);
+    }
+
+    .top-header #page-title {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+        line-height: 1.2;
+    }
+
+    .header-subtitle {
+        display: block;
+        margin: 2px 0 0 0;
+        font-size: 13px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 680px;
+    }
+
+    .top-header .header-actions {
+        gap: 10px;
+    }
+
+    .top-header .btn-icon-subtle,
+    .top-header .btn-theme-toggle {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid var(--border);
+    }
+
+    body.light-mode .top-header .btn-icon-subtle,
+    body.light-mode .top-header .btn-theme-toggle {
+        background: #f5f7fa;
+        border-color: rgba(0, 0, 0, 0.08);
+    }
+
+    .view-container {
+        padding: 18px 24px 28px 24px;
+    }
+
+    .filter-card {
+        padding: 12px 18px;
+        border-radius: 14px;
+        margin-bottom: 16px;
+    }
+}
+
+/* 6 KPIs compactos em linha no Desktop */
+.desktop-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 14px;
+}
+
+@media (max-width: 1360px) {
+    .desktop-kpi-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.desktop-kpi-card {
+    padding: 16px 18px;
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+}
+
+.desktop-kpi-card .kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.desktop-kpi-card .kpi-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.desktop-kpi-card .kpi-icon {
+    font-size: 17px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.desktop-kpi-card .kpi-value {
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.2;
+    margin: 2px 0;
+    letter-spacing: -0.3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.desktop-kpi-card .kpi-sub {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.kpi-reset-btn {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--primary);
+    font-size: 11.5px;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+/* Linha de Gráficos 2fr / 1fr (~65% / 35%) */
+.desktop-charts-row,
+.desktop-bottom-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: stretch;
+}
+
+@media (max-width: 1120px) {
+    .desktop-charts-row,
+    .desktop-bottom-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+.desktop-panel-card {
+    padding: 20px 22px;
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+}
+
+.desktop-panel-card .panel-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.desktop-panel-card .panel-head h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.desktop-panel-card .panel-head p {
+    margin: 2px 0 0 0;
+    font-size: 12.5px;
+}
+
+.desktop-chart-area-wrap {
+    position: relative;
+    height: 265px;
+    width: 100%;
+}
+
+.desktop-chart-donut-wrap {
+    position: relative;
+    height: 265px;
+    width: 100%;
+}
+
+.btn-pill-action {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--primary);
+    border-radius: 99px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: var(--transition);
+}
+
+.btn-pill-action:hover {
+    background: rgba(10, 147, 150, 0.12);
+    border-color: var(--primary);
+}
+
+.desktop-clean-table table {
+    width: 100%;
+}
+
+.desktop-clean-table th {
+    background: transparent !important;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    padding: 8px 10px;
+}
+
+.desktop-clean-table td {
+    padding: 11px 10px;
+    font-size: 13px;
+}
+
+.desktop-side-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.side-bill-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+body.light-mode .side-bill-row {
+    background: #f8fafc;
+}
+
+.side-bill-row:hover {
+    border-color: var(--primary);
+}
+
+.side-bill-row strong {
+    display: block;
+    font-size: 13px;
+}
+
+.side-bill-row > div span {
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+
+.side-bill-badge {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 99px;
+    background: rgba(230, 57, 70, 0.12);
+    color: var(--danger);
+    white-space: nowrap;
+}
+
+
 

@@ -91,7 +91,7 @@
     </script>
     
     <!-- CSS -->
-    <link rel="stylesheet" href="/style.css?v=5.7">
+    <link rel="stylesheet" href="/style.css?v=5.8">
 </head>
 <body>
     <!-- Splash & Money Loading Animation (Entrada Financeira) -->
@@ -358,6 +358,9 @@
                     <img src="/assets/app-icon.png" alt="FinApp" class="sidebar-brand-icon">
                     <h2>FinApp</h2>
                 </div>
+                <button id="btn-toggle-sidebar-collapse" class="btn-sidebar-collapse" aria-label="Recolher menu" title="Recolher/Expandir menu">
+                    <i class="ph ph-caret-left"></i>
+                </button>
                 <button id="btn-close-sidebar" class="btn-close-sidebar" aria-label="Fechar Menu">
                     <i class="ph ph-x"></i>
                 </button>
@@ -423,7 +426,10 @@
                         <img src="/assets/app-icon.png" class="mobile-brand-icon" alt="FinApp">
                         <span class="mobile-brand-name">FinApp</span>
                     </div>
-                    <h1 id="page-title">Dashboard</h1>
+                    <div class="header-title-group">
+                        <h1 id="page-title">Dashboard</h1>
+                        <p id="page-subtitle" class="header-subtitle">Acompanhe os principais indicadores das suas finanças, movimentações e orçamento em um só lugar.</p>
+                    </div>
                 </div>
                 <div class="header-actions">
                     <button class="btn-icon-subtle" onclick="App.loadView('intelligence')" title="FinApp Intelligence - Assistente Financeiro" style="margin-right: 4px; color: #f5cb5c; font-size: 20px;">
@@ -669,7 +675,7 @@
     <script src="/js/supabase.js"></script>
     <script src="/js/store.js"></script>
     <script src="/js/theme.js?v=1.0"></script>
-    <script src="/js/main.js?v=4.0"></script>
+    <script src="/js/main.js?v=4.1"></script>
     <script src="/js/custom-select.js?v=2.7"></script>
     <script src="/js/onboarding.js"></script>
     <script src="/js/subscription.js?v=2.9"></script>
@@ -677,7 +683,7 @@
     <!-- SDK Oficial Pluggy Connect (Open Finance) -->
     <script src="https://cdn.jsdelivr.net/npm/pluggy-connect-sdk@latest/dist/main.js"></script>
     <script src="/js/open-finance.js?v=4.0"></script>
-    <script src="/js/views/dashboard.js?v=4.5"></script>
+    <script src="/js/views/dashboard.js?v=4.6"></script>
     <script src="/js/import-lancamentos.js?v=1.4"></script>
     <script src="/js/views/lancamentos.js?v=5.0"></script>
     <script src="/js/views/conexoes.js?v=4.3"></script>
